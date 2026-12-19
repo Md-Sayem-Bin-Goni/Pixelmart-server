@@ -6,6 +6,7 @@ import { env } from "./config/env";
 import { errorHandler, notFoundHandler } from "./middlewares/errorHandler";
 import { sendResponse } from "./utils/apiResponse";
 import { userRoutes } from "./modules/users/user.route";
+import { sellerAppRoutes } from "./modules/sellerApplications/sellerApp.route";
 
 const app = express();
 
@@ -44,6 +45,8 @@ app.get("/", (_req, res) => {
   });
 });
 app.use("/api/users", userRoutes);
+app.use("/api/seller-applications", sellerAppRoutes);
+
 
 // 404 & Global Error Handlers
 app.use(notFoundHandler);
