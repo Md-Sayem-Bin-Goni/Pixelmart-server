@@ -1,6 +1,8 @@
 import { Request, Response } from "express";
 import { catchAsync } from "../../utils/catchAsync";
 import { sendResponse } from "../../utils/apiResponse";
+import { AppError } from "../../middlewares/errorHandler";
+import { createProductSchema, updateProductSchema } from "./product.validation";
 import * as productService from "./product.service";
 
 export const listProducts = catchAsync(async (req: Request, res: Response) => {
@@ -64,6 +66,67 @@ export const productDetails = catchAsync(async (req: Request, res: Response) => 
     statusCode: 200,
     success: true,
     message: "Product details fetched",
+    data,
+  });
+});
+
+
+export const createProduct = catchAsync(async (req: Request, res: Response) => {
+  const parsed = createProductSchema.safeParse(req.body);
+  if (!parsed.success) {
+    throw new AppError(400, parsed.error.issues[0]?.message || "Invalid product data");
+  }
+
+  const data = await productService.createSellerProduct(
+    { id: req.user!.id, name: req.user!.name },
+    parsed.data
+  );
+
+  sendResponse({
+    res,
+    statusCode: 201,
+    success: true,
+    message: "Product submitted for Admin approval",
+    data,
+  });
+});
+
+export const myProducts = catchAsync(async (req: Request, res: Response) => {
+  const data = await productService.getMySellerProducts(req.user!.id);
+  sendResponse({
+    res,
+    statusCode: 200,
+    success: true,
+    message: "Seller products fetched",
+    data,
+  });
+});
+
+export const updateProduct = catchAsync(async (req: Request, res: Response) => {
+  const parsed = updateProductSchema.safeParse(req.body);
+  if (!parsed.success) {
+    throw new AppError(400, parsed.error.issues[0]?.message || "Invalid update data");
+  }
+
+  const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+  const data = await productService.updateSellerProduct(id, req.user!.id, parsed.data);
+  sendResponse({
+    res,
+    statusCode: 200,
+    success: true,
+    message: "Product updated successfully",
+    data,
+  });
+});
+
+export const deleteProduct = catchAsync(async (req: Request, res: Response) => {
+  const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+  const data = await productService.deleteSellerProduct(id, req.user!.id);
+  sendResponse({
+    res,
+    statusCode: 200,
+    success: true,
+    message: "Product deleted successfully",
     data,
   });
 });

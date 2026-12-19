@@ -3,6 +3,7 @@ import { connectDB } from "../../config/db";
 import { AppError } from "../../middlewares/errorHandler";
 import { ensureProductIndexes } from "./product.indexes";
 import { ProductDoc } from "./product.model";
+import { toObjectId } from "../../utils/objectId";
 
 export interface ProductQueryParams {
   search?: string;
@@ -144,4 +145,139 @@ export async function getPublicProductByIdOrSlug(idOrSlug: string) {
     throw new AppError(404, "Approved product not found");
   }
   return product;
+}
+
+
+function createSlug(name: string): string {
+  const base = name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/(^-|-$)/g, "");
+  return `${base}-${Date.now().toString(36)}`;
+}
+
+export async function createSellerProduct(
+  seller: { id: string; name: string },
+  payload: {
+    name: string;
+    category: string;
+    shortDescription: string;
+    fullDescription: string;
+    thumbnailUrl: string;
+    previewImages?: string[];
+    fileStorageKey: string;
+    fileType: string;
+    fileSize: string;
+    price: number;
+    discountPrice?: number | null;
+    tags?: string[];
+  }
+) {
+  const db = await connectDB();
+  const collection = db.collection<ProductDoc>("products");
+  const now = new Date();
+
+  const doc: ProductDoc = {
+    name: payload.name.trim(),
+    slug: createSlug(payload.name),
+    category: payload.category.trim(),
+    shortDescription: payload.shortDescription.trim(),
+    fullDescription: payload.fullDescription.trim(),
+    thumbnailUrl: payload.thumbnailUrl,
+    previewImages: payload.previewImages ?? [],
+    fileStorageKey: payload.fileStorageKey,
+    fileType: payload.fileType.toUpperCase(),
+    fileSize: payload.fileSize,
+    price: payload.price,
+    discountPrice: payload.discountPrice ?? null,
+    tags: (payload.tags ?? []).map((t) => t.trim().toLowerCase()),
+    sellerId: seller.id,
+    sellerName: seller.name,
+    status: "pending", // Seller নিজে approve করতে পারবে না
+    totalSales: 0,
+    averageRating: 0,
+    reviewCount: 0,
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  const result = await collection.insertOne(doc);
+  return { _id: result.insertedId, ...doc };
+}
+
+export async function getMySellerProducts(sellerId: string) {
+  const db = await connectDB();
+  return db
+    .collection<ProductDoc>("products")
+    .find({ sellerId }, { projection: { fileStorageKey: 0 } })
+    .sort({ createdAt: -1 })
+    .toArray();
+}
+
+export async function updateSellerProduct(
+  productId: string,
+  sellerId: string,
+  payload: Partial<{
+    name: string;
+    category: string;
+    shortDescription: string;
+    fullDescription: string;
+    thumbnailUrl: string;
+    previewImages: string[];
+    fileStorageKey: string;
+    fileType: string;
+    fileSize: string;
+    price: number;
+    discountPrice: number | null;
+    tags: string[];
+  }>
+) {
+  const db = await connectDB();
+  const collection = db.collection<ProductDoc>("products");
+  const docId = toObjectId(productId, "Product ID");
+
+  const existing = await collection.findOne({ _id: docId });
+  if (!existing) throw new AppError(404, "Product not found");
+  if (existing.sellerId !== sellerId) {
+    throw new AppError(403, "Forbidden: You can only update your own products");
+  }
+
+  const majorChange =
+    payload.name !== undefined ||
+    payload.price !== undefined ||
+    payload.fileStorageKey !== undefined ||
+    payload.fullDescription !== undefined;
+
+  const updateFields: Record<string, unknown> = {
+    ...payload,
+    updatedAt: new Date(),
+  };
+
+  if (majorChange && existing.status === "approved") {
+    updateFields.status = "pending";
+    updateFields.rejectionReason = "";
+  }
+
+  const updated = await collection.findOneAndUpdate(
+    { _id: docId },
+    { $set: updateFields },
+    { returnDocument: "after", projection: { fileStorageKey: 0 } }
+  );
+
+  return updated;
+}
+
+export async function deleteSellerProduct(productId: string, sellerId: string) {
+  const db = await connectDB();
+  const collection = db.collection<ProductDoc>("products");
+  const docId = toObjectId(productId, "Product ID");
+
+  const existing = await collection.findOne({ _id: docId });
+  if (!existing) throw new AppError(404, "Product not found");
+  if (existing.sellerId !== sellerId) {
+    throw new AppError(403, "Forbidden: You can only delete your own products");
+  }
+
+  await collection.deleteOne({ _id: docId });
+  return { deletedId: productId };
 }
