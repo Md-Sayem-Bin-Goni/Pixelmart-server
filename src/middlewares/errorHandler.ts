@@ -1,0 +1,35 @@
+import { NextFunction, Request, Response } from "express";
+import { env } from "../config/env";
+
+export class AppError extends Error {
+  statusCode: number;
+
+  constructor(statusCode: number, message: string) {
+    super(message);
+    this.statusCode = statusCode;
+    Object.setPrototypeOf(this, AppError.prototype);
+  }
+}
+
+export function notFoundHandler(req: Request, res: Response) {
+  return res.status(404).json({
+    success: false,
+    message: `Route not found: ${req.originalUrl}`,
+  });
+}
+
+export function errorHandler(
+  err: Error & { statusCode?: number },
+  _req: Request,
+  res: Response,
+  _next: NextFunction
+) {
+  const statusCode = err.statusCode ?? 500;
+  const message = err.message || "Internal Server Error";
+
+  return res.status(statusCode).json({
+    success: false,
+    message,
+    ...(env.nodeEnv === "development" ? { stack: err.stack } : {}),
+  });
+}
