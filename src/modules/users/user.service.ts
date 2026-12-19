@@ -65,3 +65,96 @@ export async function updateMyProfile(
   }
   return result;
 }
+
+export async function getAllUsersForAdmin(query: { search?: string; role?: string }) {
+  const db = await connectDB();
+  const filter: Record<string, unknown> = {};
+
+  if (query.role && ["buyer", "seller", "admin"].includes(query.role)) {
+    filter.role = query.role;
+  }
+
+  if (query.search) {
+    filter.$or = [
+      { name: { $regex: query.search, $options: "i" } },
+      { email: { $regex: query.search, $options: "i" } },
+    ];
+  }
+
+  return db
+    .collection("user")
+    .find(filter, {
+      projection: {
+        name: 1,
+        email: 1,
+        image: 1,
+        role: 1,
+        isBlocked: 1,
+        createdAt: 1,
+      },
+    })
+    .sort({ createdAt: -1 })
+    .toArray();
+}
+
+export async function changeUserRole(targetUserId: string, newRole: "buyer" | "seller" | "admin") {
+  const db = await connectDB();
+  const users = db.collection("user");
+  const target = await users.findOne(buildUserQuery(targetUserId));
+
+  if (!target) {
+    throw new AppError(404, "User not found");
+  }
+
+  if (target.role === "admin" && newRole !== "admin") {
+    const activeAdmins = await users.countDocuments({
+      role: "admin",
+      isBlocked: { $ne: true },
+    });
+    if (activeAdmins <= 1) {
+      throw new AppError(400, "Cannot demote the only active Admin account");
+    }
+  }
+
+  const result = await users.findOneAndUpdate(
+    buildUserQuery(targetUserId),
+    { $set: { role: newRole, updatedAt: new Date() } },
+    {
+      returnDocument: "after",
+      projection: { name: 1, email: 1, role: 1, isBlocked: 1, updatedAt: 1 },
+    }
+  );
+
+  return result;
+}
+
+export async function setUserBlockStatus(targetUserId: string, isBlocked: boolean) {
+  const db = await connectDB();
+  const users = db.collection("user");
+  const target = await users.findOne(buildUserQuery(targetUserId));
+
+  if (!target) {
+    throw new AppError(404, "User not found");
+  }
+
+  if (target.role === "admin" && isBlocked) {
+    const activeAdmins = await users.countDocuments({
+      role: "admin",
+      isBlocked: { $ne: true },
+    });
+    if (activeAdmins <= 1) {
+      throw new AppError(400, "Cannot block the only active Admin account");
+    }
+  }
+
+  const result = await users.findOneAndUpdate(
+    buildUserQuery(targetUserId),
+    { $set: { isBlocked, updatedAt: new Date() } },
+    {
+      returnDocument: "after",
+      projection: { name: 1, email: 1, role: 1, isBlocked: 1, updatedAt: 1 },
+    }
+  );
+
+  return result;
+}

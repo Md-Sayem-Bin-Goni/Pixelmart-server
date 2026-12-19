@@ -6,3 +6,11 @@ export const updateProfileSchema = z.object({
   phone: z.string().max(25).optional().or(z.literal("")),
   bio: z.string().max(500).optional().or(z.literal("")),
 });
+
+export const changeRoleSchema = z.object({
+  role: z.enum(["buyer", "seller", "admin"]),
+});
+
+export const toggleBlockSchema = z.object({
+  isBlocked: z.boolean(),
+});

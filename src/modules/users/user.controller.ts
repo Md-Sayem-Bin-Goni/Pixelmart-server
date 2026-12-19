@@ -2,7 +2,7 @@ import { Request, Response } from "express";
 import { catchAsync } from "../../utils/catchAsync";
 import { sendResponse } from "../../utils/apiResponse";
 import { AppError } from "../../middlewares/errorHandler";
-import { updateProfileSchema } from "./user.validation";
+import {changeRoleSchema,toggleBlockSchema,updateProfileSchema,} from "./user.validation";
 import * as userService from "./user.service";
 
 export const getMe = catchAsync(async (req: Request, res: Response) => {
@@ -28,6 +28,54 @@ export const updateMe = catchAsync(async (req: Request, res: Response) => {
     statusCode: 200,
     success: true,
     message: "Profile updated successfully",
+    data,
+  });
+});
+
+export const getAllUsers = catchAsync(async (req: Request, res: Response) => {
+  const search = typeof req.query.search === "string" ? req.query.search : undefined;
+  const role = typeof req.query.role === "string" ? req.query.role : undefined;
+
+  const data = await userService.getAllUsersForAdmin({ search, role });
+  sendResponse({
+    res,
+    statusCode: 200,
+    success: true,
+    message: "Users retrieved successfully",
+    data,
+  });
+});
+
+export const updateUserRole = catchAsync(async (req: Request, res: Response) => {
+  const parsed = changeRoleSchema.safeParse(req.body);
+  if (!parsed.success) {
+    throw new AppError(400, parsed.error.issues[0]?.message || "Invalid role");
+  }
+
+  const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+  const data = await userService.changeUserRole(id, parsed.data.role);
+  sendResponse({
+    res,
+    statusCode: 200,
+    success: true,
+    message: "User role updated successfully",
+    data,
+  });
+});
+
+export const toggleUserBlock = catchAsync(async (req: Request, res: Response) => {
+  const parsed = toggleBlockSchema.safeParse(req.body);
+  if (!parsed.success) {
+    throw new AppError(400, parsed.error.issues[0]?.message || "Invalid status");
+  }
+
+  const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+  const data = await userService.setUserBlockStatus(id, parsed.data.isBlocked);
+  sendResponse({
+    res,
+    statusCode: 200,
+    success: true,
+    message: parsed.data.isBlocked ? "User blocked successfully" : "User unblocked successfully",
     data,
   });
 });
