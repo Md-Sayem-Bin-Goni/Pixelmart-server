@@ -5,6 +5,7 @@ import { auth } from "./config/auth";
 import { env } from "./config/env";
 import { errorHandler, notFoundHandler } from "./middlewares/errorHandler";
 import { sendResponse } from "./utils/apiResponse";
+import { userRoutes } from "./modules/users/user.route";
 
 const app = express();
 
@@ -42,6 +43,7 @@ app.get("/", (_req, res) => {
     message: "Welcome to PixelMart API",
   });
 });
+app.use("/api/users", userRoutes);
 
 // 404 & Global Error Handlers
 app.use(notFoundHandler);
