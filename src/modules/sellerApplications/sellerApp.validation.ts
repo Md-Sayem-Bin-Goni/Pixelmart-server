@@ -6,3 +6,8 @@ export const createSellerAppSchema = z.object({
   portfolioUrl: z.string().url("Portfolio URL must be valid").optional().or(z.literal("")),
   specialty: z.string().max(100).optional().or(z.literal("")),
 });
+
+export const reviewSellerAppSchema = z.object({
+  status: z.enum(["approved", "rejected"]),
+  reviewNote: z.string().max(400).optional().or(z.literal("")),
+});

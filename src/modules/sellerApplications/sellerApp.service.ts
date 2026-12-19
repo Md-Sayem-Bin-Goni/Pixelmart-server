@@ -1,6 +1,7 @@
 import { ObjectId } from "mongodb";
 import { connectDB } from "../../config/db";
 import { AppError } from "../../middlewares/errorHandler";
+import { toObjectId } from "../../utils/objectId";
 
 export interface SellerApplicationDoc {
   _id?: ObjectId;
@@ -72,4 +73,70 @@ export async function getMySellerApplication(userId: string) {
     .findOne({ userId }, { sort: { createdAt: -1 } });
 
   return appDoc;
+}
+
+export async function getAllSellerApplications(status?: string) {
+  const db = await connectDB();
+  const filter: Record<string, unknown> = {};
+
+  if (status && ["pending", "approved", "rejected"].includes(status)) {
+    filter.status = status;
+  }
+
+  return db
+    .collection<SellerApplicationDoc>("sellerApplications")
+    .find(filter)
+    .sort({ createdAt: -1 })
+    .toArray();
+}
+
+export async function reviewSellerApplication(
+  applicationId: string,
+  adminId: string,
+  payload: { status: "approved" | "rejected"; reviewNote?: string }
+) {
+  const db = await connectDB();
+  const apps = db.collection<SellerApplicationDoc>("sellerApplications");
+  const docId = toObjectId(applicationId, "Seller Application ID");
+
+  const existing = await apps.findOne({ _id: docId });
+  if (!existing) {
+    throw new AppError(404, "Seller application not found");
+  }
+
+  if (existing.status !== "pending") {
+    throw new AppError(400, `Application is already ${existing.status}`);
+  }
+
+  const now = new Date();
+  const updatedApp = await apps.findOneAndUpdate(
+    { _id: docId },
+    {
+      $set: {
+        status: payload.status,
+        reviewNote: payload.reviewNote?.trim() || "",
+        reviewedBy: adminId,
+        reviewedAt: now,
+        updatedAt: now,
+      },
+    },
+    { returnDocument: "after" }
+  );
+
+  // Approve হলে ইউজারের রোল অটোমেটিক 'seller' হয়ে যাবে
+  if (payload.status === "approved") {
+    const userQuery = ObjectId.isValid(existing.userId)
+      ? { $or: [{ _id: new ObjectId(existing.userId) }, { id: existing.userId }] }
+      : { id: existing.userId };
+
+    await db.collection("user").updateOne(userQuery, {
+      $set: {
+        role: "seller",
+        storeName: existing.storeName,
+        updatedAt: now,
+      },
+    });
+  }
+
+  return updatedApp;
 }
