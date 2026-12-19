@@ -1,18 +1,25 @@
 import express from "express";
 import cors from "cors";
+import { toNodeHandler } from "better-auth/node";
+import { auth } from "./config/auth";
 import { env } from "./config/env";
 import { errorHandler, notFoundHandler } from "./middlewares/errorHandler";
 import { sendResponse } from "./utils/apiResponse";
 
 const app = express();
 
-// Middlewares
+// 1. CORS (সবসময় সবার আগে)
 app.use(
   cors({
     origin: [env.frontendUrl, "http://localhost:3000"],
     credentials: true,
   })
 );
+
+// 2. Better Auth handler (অবশ্যই express.json() এর আগে রাখতে হবে)
+app.all("/api/auth/{*splat}", toNodeHandler(auth));
+
+// 3. Body parsers
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
@@ -36,7 +43,7 @@ app.get("/", (_req, res) => {
   });
 });
 
-// 404 & Global Error Handlers (সবসময় সবার শেষে থাকবে)
+// 404 & Global Error Handlers
 app.use(notFoundHandler);
 app.use(errorHandler);
 

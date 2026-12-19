@@ -16,4 +16,8 @@ export const env = {
   mongodbUri: getEnv("MONGODB_URI"),
   dbName: process.env.MONGODB_DB_NAME ?? "pixelmart",
   frontendUrl: process.env.FRONTEND_URL ?? "http://localhost:3000",
+  betterAuthSecret: getEnv("BETTER_AUTH_SECRET"),
+  betterAuthUrl: process.env.BETTER_AUTH_URL ?? "http://localhost:5000",
+  googleClientId: process.env.GOOGLE_CLIENT_ID ?? "",
+  googleClientSecret: process.env.GOOGLE_CLIENT_SECRET ?? "",
 };
