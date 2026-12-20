@@ -12,6 +12,7 @@ import { orderRoutes } from "./modules/orders/order.route";
 import { paymentRoutes } from "./modules/payments/payment.route";
 import { reviewRoutes } from "./modules/reviews/review.route";
 import { analyticsRoutes } from "./modules/analytics/analytics.route";
+import { connectDB } from "./config/db";
 
 
 const app = express();
@@ -32,13 +33,23 @@ app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
 // Health check route
-app.get("/api/health", (_req, res) => {
-  sendResponse({
-    res,
-    statusCode: 200,
-    success: true,
-    message: "PixelMart server is running smoothly!",
-  });
+app.get("/api/health", async (_req, res) => {
+  try {
+    const db = await connectDB();
+    await db.command({ ping: 1 });
+    res.status(200).json({
+      success: true,
+      message: "PixelMart API is healthy",
+      db: "connected",
+      timestamp: new Date().toISOString(),
+    });
+  } catch {
+    res.status(503).json({
+      success: false,
+      message: "Database connection unavailable",
+      db: "disconnected",
+    });
+  }
 });
 
 // Root route
