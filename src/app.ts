@@ -10,6 +10,7 @@ import { sellerAppRoutes } from "./modules/sellerApplications/sellerApp.route";
 import { productRoutes } from "./modules/products/product.route";
 import { orderRoutes } from "./modules/orders/order.route";
 import { paymentRoutes } from "./modules/payments/payment.route";
+import { reviewRoutes } from "./modules/reviews/review.route";
 
 
 const app = express();
@@ -53,6 +54,7 @@ app.use("/api/seller-applications", sellerAppRoutes);
 app.use("/api/products", productRoutes);
 app.use("/api/orders", orderRoutes);
 app.use("/api/payments", paymentRoutes);
+app.use("/api/reviews", reviewRoutes);
 
 // 404 & Global Error Handlers
 app.use(notFoundHandler);
