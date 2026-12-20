@@ -3,7 +3,7 @@ import cors from "cors";
 import { toNodeHandler } from "better-auth/node";
 import { auth } from "./config/auth";
 import { env } from "./config/env";
-import { errorHandler, notFoundHandler } from "./middlewares/errorHandler";
+import { errorHandler } from "./middlewares/errorHandler";
 import { sendResponse } from "./utils/apiResponse";
 import { userRoutes } from "./modules/users/user.route";
 import { sellerAppRoutes } from "./modules/sellerApplications/sellerApp.route";
@@ -13,7 +13,8 @@ import { paymentRoutes } from "./modules/payments/payment.route";
 import { reviewRoutes } from "./modules/reviews/review.route";
 import { analyticsRoutes } from "./modules/analytics/analytics.route";
 import { connectDB } from "./config/db";
-
+import { requestLogger } from "./middlewares/requestLogger";
+import { notFoundHandler } from "./middlewares/notFound";
 
 const app = express();
 
@@ -52,6 +53,8 @@ app.get("/api/health", async (_req, res) => {
   }
 });
 
+app.use(requestLogger);
+
 // Root route
 app.get("/", (_req, res) => {
   sendResponse({
@@ -69,6 +72,9 @@ app.use("/api/payments", paymentRoutes);
 app.use("/api/reviews", reviewRoutes);
 app.use("/api/analytics", analyticsRoutes);
 
+
+app.use(notFoundHandler);
+app.use(errorHandler);
 
 // 404 & Global Error Handlers
 app.use(notFoundHandler);
