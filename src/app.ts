@@ -8,6 +8,7 @@ import { sendResponse } from "./utils/apiResponse";
 import { userRoutes } from "./modules/users/user.route";
 import { sellerAppRoutes } from "./modules/sellerApplications/sellerApp.route";
 import { productRoutes } from "./modules/products/product.route";
+import { orderRoutes } from "./modules/orders/order.route";
 
 const app = express();
 
@@ -48,6 +49,8 @@ app.get("/", (_req, res) => {
 app.use("/api/users", userRoutes);
 app.use("/api/seller-applications", sellerAppRoutes);
 app.use("/api/products", productRoutes);
+app.use("/api/orders", orderRoutes);
+
 
 // 404 & Global Error Handlers
 app.use(notFoundHandler);
