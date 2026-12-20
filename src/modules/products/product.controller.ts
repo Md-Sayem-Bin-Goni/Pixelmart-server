@@ -2,7 +2,7 @@ import { Request, Response } from "express";
 import { catchAsync } from "../../utils/catchAsync";
 import { sendResponse } from "../../utils/apiResponse";
 import { AppError } from "../../middlewares/errorHandler";
-import { createProductSchema, updateProductSchema } from "./product.validation";
+import { createProductSchema, rejectProductSchema, updateProductSchema } from "./product.validation";
 import * as productService from "./product.service";
 
 export const listProducts = catchAsync(async (req: Request, res: Response) => {
@@ -127,6 +127,69 @@ export const deleteProduct = catchAsync(async (req: Request, res: Response) => {
     statusCode: 200,
     success: true,
     message: "Product deleted successfully",
+    data,
+  });
+});
+
+
+export const adminAllProducts = catchAsync(async (req: Request, res: Response) => {
+  const status = typeof req.query.status === "string" ? req.query.status : undefined;
+  const data = await productService.getAllProductsForAdmin(status);
+  sendResponse({
+    res,
+    statusCode: 200,
+    success: true,
+    message: "All products fetched for admin",
+    data,
+  });
+});
+
+export const moderateProduct = catchAsync(async (req: Request, res: Response) => {
+  const status = req.body?.status as "approved" | "rejected" | "archived";
+  if (!["approved", "rejected", "archived"].includes(status)) {
+    throw new AppError(400, "Status must be approved, rejected, or archived");
+  }
+
+  let rejectionReason: string | undefined;
+  if (status === "rejected") {
+    const parsed = rejectProductSchema.safeParse(req.body);
+    if (!parsed.success) {
+      throw new AppError(400, parsed.error.issues[0]?.message || "Rejection reason required");
+    }
+    rejectionReason = parsed.data.rejectionReason;
+  }
+
+  const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+  const data = await productService.moderateProductStatus(id, status, rejectionReason);
+  sendResponse({
+    res,
+    statusCode: 200,
+    success: true,
+    message: `Product marked as ${status}`,
+    data,
+  });
+});
+
+export const adminRemoveProduct = catchAsync(async (req: Request, res: Response) => {
+  const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+  const data = await productService.adminDeleteProduct(id);
+  sendResponse({
+    res,
+    statusCode: 200,
+    success: true,
+    message: "Product deleted by Admin",
+    data,
+  });
+});
+
+export const downloadProduct = catchAsync(async (req: Request, res: Response) => {
+  const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+  const data = await productService.getVerifiedDownloadKey(id, req.user!.id);
+  sendResponse({
+    res,
+    statusCode: 200,
+    success: true,
+    message: "Download authorized",
     data,
   });
 });

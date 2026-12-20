@@ -281,3 +281,87 @@ export async function deleteSellerProduct(productId: string, sellerId: string) {
   await collection.deleteOne({ _id: docId });
   return { deletedId: productId };
 }
+
+export async function getAllProductsForAdmin(status?: string) {
+  const db = await connectDB();
+  const filter: Record<string, unknown> = {};
+  if (status && ["pending", "approved", "rejected", "archived"].includes(status)) {
+    filter.status = status;
+  }
+
+  return db
+    .collection<ProductDoc>("products")
+    .find(filter)
+    .sort({ createdAt: -1 })
+    .toArray();
+}
+
+export async function moderateProductStatus(
+  productId: string,
+  status: "approved" | "rejected" | "archived",
+  rejectionReason?: string
+) {
+  const db = await connectDB();
+  const collection = db.collection<ProductDoc>("products");
+  const docId = toObjectId(productId, "Product ID");
+
+  const existing = await collection.findOne({ _id: docId });
+  if (!existing) throw new AppError(404, "Product not found");
+
+  if (status === "rejected" && (!rejectionReason || rejectionReason.trim().length < 5)) {
+    throw new AppError(400, "Rejection reason is required (min 5 characters)");
+  }
+
+  const updateFields: Record<string, unknown> = {
+    status,
+    updatedAt: new Date(),
+  };
+
+  if (status === "rejected") {
+    updateFields.rejectionReason = rejectionReason!.trim();
+  } else if (status === "approved") {
+    updateFields.rejectionReason = "";
+  }
+
+  return collection.findOneAndUpdate(
+    { _id: docId },
+    { $set: updateFields },
+    { returnDocument: "after", projection: { fileStorageKey: 0 } }
+  );
+}
+
+export async function adminDeleteProduct(productId: string) {
+  const db = await connectDB();
+  const collection = db.collection<ProductDoc>("products");
+  const docId = toObjectId(productId, "Product ID");
+
+  const deleted = await collection.findOneAndDelete({ _id: docId });
+  if (!deleted) throw new AppError(404, "Product not found");
+  return { deletedId: productId };
+}
+
+export async function getVerifiedDownloadKey(productId: string, buyerId: string) {
+  const db = await connectDB();
+  const docId = toObjectId(productId, "Product ID");
+
+  const product = await db.collection<ProductDoc>("products").findOne({ _id: docId });
+  if (!product) throw new AppError(404, "Product not found");
+
+  const paidOrder = await db.collection("orders").findOne({
+    buyerId,
+    paymentStatus: "paid",
+    "items.productId": productId,
+  });
+
+  if (!paidOrder) {
+    throw new AppError(403, "Forbidden: Purchase required before downloading this asset");
+  }
+
+  return {
+    productId,
+    productName: product.name,
+    fileType: product.fileType,
+    fileSize: product.fileSize,
+    storageKey: product.fileStorageKey,
+  };
+}
