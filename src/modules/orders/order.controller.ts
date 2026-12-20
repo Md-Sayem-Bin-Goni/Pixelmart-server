@@ -28,3 +28,40 @@ export const createOrder = catchAsync(async (req: Request, res: Response) => {
     data,
   });
 });
+
+export const myOrders = catchAsync(async (req: Request, res: Response) => {
+  const data = await orderService.getMyOrders(req.user!.id);
+  sendResponse({
+    res,
+    statusCode: 200,
+    success: true,
+    message: "Buyer orders fetched",
+    data,
+  });
+});
+
+export const sellerSales = catchAsync(async (req: Request, res: Response) => {
+  const data = await orderService.getSellerSales(req.user!.id);
+  sendResponse({
+    res,
+    statusCode: 200,
+    success: true,
+    message: "Seller sales report fetched",
+    data,
+  });
+});
+
+export const confirmPayment = catchAsync(async (req: Request, res: Response) => {
+  const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+  const reference =
+    typeof req.body?.paymentReference === "string" ? req.body.paymentReference : undefined;
+
+  const data = await orderService.confirmOrderPayment(id, req.user!.id, reference);
+  sendResponse({
+    res,
+    statusCode: 200,
+    success: true,
+    message: "Payment confirmed and order marked as paid",
+    data,
+  });
+});

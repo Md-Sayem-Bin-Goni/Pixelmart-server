@@ -3,6 +3,7 @@ import { connectDB } from "../../config/db";
 import { AppError } from "../../middlewares/errorHandler";
 import { ProductDoc } from "../products/product.model";
 import { OrderDoc, OrderItem, PaymentGateway } from "./order.model";
+import { toObjectId } from "../../utils/objectId";
 
 const COMMISSION_RATE = 0.1; // 10% platform commission
 
@@ -97,4 +98,114 @@ export async function createOrder(
 
   const result = await ordersCol.insertOne(orderDoc);
   return { _id: result.insertedId, ...orderDoc };
+}
+
+
+export async function getMyOrders(buyerId: string) {
+  const db = await connectDB();
+  return db
+    .collection<OrderDoc>("orders")
+    .find({ buyerId })
+    .sort({ createdAt: -1 })
+    .toArray();
+}
+
+export async function getSellerSales(sellerId: string) {
+  const db = await connectDB();
+  const orders = await db
+    .collection<OrderDoc>("orders")
+    .find({
+      paymentStatus: "paid",
+      "items.sellerId": sellerId,
+    })
+    .sort({ paidAt: -1, createdAt: -1 })
+    .toArray();
+
+  let totalRevenue = 0;
+  let totalPlatformFee = 0;
+  let totalNetEarnings = 0;
+  let totalUnitsSold = 0;
+
+  const salesRows = orders.flatMap((order) =>
+    order.items
+      .filter((item) => item.sellerId === sellerId)
+      .map((item) => {
+        totalRevenue += item.lineTotal;
+        totalPlatformFee += item.platformFee;
+        totalNetEarnings += item.sellerNetAmount;
+        totalUnitsSold += item.quantity;
+
+        return {
+          orderId: order._id?.toString(),
+          orderNumber: order.orderNumber,
+          paidAt: order.paidAt ?? order.createdAt,
+          productId: item.productId,
+          productName: item.productName,
+          quantity: item.quantity,
+          lineTotal: item.lineTotal,
+          platformFee: item.platformFee,
+          sellerNetAmount: item.sellerNetAmount,
+        };
+      })
+  );
+
+  return {
+    summary: {
+      totalRevenue: Number(totalRevenue.toFixed(2)),
+      totalPlatformFee: Number(totalPlatformFee.toFixed(2)),
+      totalNetEarnings: Number(totalNetEarnings.toFixed(2)),
+      totalUnitsSold,
+    },
+    sales: salesRows,
+  };
+}
+
+export async function confirmOrderPayment(
+  orderId: string,
+  buyerId: string,
+  paymentReference?: string
+) {
+  const db = await connectDB();
+  const ordersCol = db.collection<OrderDoc>("orders");
+  const productsCol = db.collection<ProductDoc>("products");
+  const docId = toObjectId(orderId, "Order ID");
+
+  const order = await ordersCol.findOne({ _id: docId });
+  if (!order) throw new AppError(404, "Order not found");
+  if (order.buyerId !== buyerId) {
+    throw new AppError(403, "Forbidden: You can only confirm your own order");
+  }
+
+  if (order.paymentStatus === "paid") {
+    return order;
+  }
+
+  const now = new Date();
+  const updatedOrder = await ordersCol.findOneAndUpdate(
+    { _id: docId },
+    {
+      $set: {
+        paymentStatus: "paid",
+        paymentReference: paymentReference?.trim() || `TXN-${Date.now()}`,
+        paidAt: now,
+        updatedAt: now,
+      },
+    },
+    { returnDocument: "after" }
+  );
+
+  // Increment totalSales on each purchased product
+  for (const item of order.items) {
+    if (ObjectId.isValid(item.productId)) {
+      await productsCol.updateOne(
+        { _id: new ObjectId(item.productId) },
+        {
+          $inc: { totalSales: item.quantity },
+          $set: { updatedAt: now },
+        }
+      );
+    }
+  }
+
+  return updatedOrder;
 }
