@@ -15,6 +15,7 @@ import { analyticsRoutes } from "./modules/analytics/analytics.route";
 import { connectDB } from "./config/db";
 import { requestLogger } from "./middlewares/requestLogger";
 import { notFoundHandler } from "./middlewares/notFound";
+import { aiRoutes } from "./routes/ai.routes";
 
 const app = express();
 
@@ -22,6 +23,7 @@ const app = express();
 app.use(
   cors({
     origin: [env.frontendUrl, "http://localhost:3000"],
+    allowedHeaders: ["Content-Type", "Authorization"],
     credentials: true,
   })
 );
@@ -30,7 +32,7 @@ app.use(
 app.all("/api/auth/{*splat}", toNodeHandler(auth));
 
 // 3. Body parsers
-app.use(express.json());
+app.use(express.json({ type: ["application/json", "application/*+json"] }));
 app.use(express.urlencoded({ extended: true }));
 
 // Health check route
@@ -71,6 +73,7 @@ app.use("/api/orders", orderRoutes);
 app.use("/api/payments", paymentRoutes);
 app.use("/api/reviews", reviewRoutes);
 app.use("/api/analytics", analyticsRoutes);
+app.use("/api/ai", aiRoutes);
 
 
 app.use(notFoundHandler);

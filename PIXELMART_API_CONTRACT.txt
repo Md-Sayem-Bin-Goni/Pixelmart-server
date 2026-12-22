@@ -1,0 +1,132 @@
+PIXELMART API CONTRACT (verified from pixelmart-server source)
+
+1) BASE APP / AUTH
+- Express app (src/app.ts). No /api/v1 prefix. Route mounts:
+  /api/auth/*            -> Better Auth (better-auth toNodeHandler), registered BEFORE express.json()
+  /api/users             router
+  /api/seller-applications router
+  /api/products          router
+  /api/orders            router
+  /api/payments          router
+  /api/reviews           router
+  /api/analytics         router
+  /api/health            GET (DB ping; 200 {success:true,message,db:"connected",timestamp} or 503)
+  /                      GET "Welcome to PixelMart API"
+- Better Auth: email+password enabled (requireEmailVerification:false); Google OAuth if GOOGLE_CLIENT_ID+SECRET set.
+  User additionalFields: role (string, default "buyer", input:false), isBlocked (boolean, default false, input:false), phone, bio.
+  trustedOrigins: [FRONTEND_URL, "http://localhost:3000"].
+  Cookie attributes: sameSite "none" & secure true in production; sameSite "lax" & secure false otherwise.
+- CORS: origin [env.frontendUrl, "http://localhost:3000"], credentials: true.
+- Auth middleware verifyAuth: reads Better Auth session from headers; 401 if none/invalid; 403 if isBlocked; sets req.user {id,name,email,role,isBlocked,image}.
+- Role guards (requireRole): 401 if unauthenticated; 403 if blocked; 403 if role not allowed.
+  Roles: "buyer" | "seller" | "admin" (default "buyer", src/types/express.d.ts).
+- Only middleware present: verifyAuth, requireRole (verifyAdmin/verifySeller/verifyBuyer). verifyOwnership exists but is NOT used by any route.
+
+2) ROUTES (all under /api/<mount>)
+
+PRODUCTS (/api/products)
+- GET    /                     public  listProducts
+    query: search, category, fileType, minPrice, maxPrice, minRating, sort, page, limit
+    sort enum: price_asc | price_desc | newest | popular (default newest)
+    page default 1; limit default 12, min 1, max 50
+- GET    /featured             public  (limit 6)
+- GET    /trending             public  (limit 8)
+- GET    /:idOrSlug            public  approved products only; 404 "Approved product not found"
+- GET    /:id/download         verifyAuth (any role); requires paid order containing productId (403 otherwise)
+- Admin (verifyAuth + verifyAdmin):
+  GET    /admin/all            query status (pending|approved|rejected|archived filter)
+  PATCH  /admin/:id/status     body { status: "approved"|"rejected"|"archived" }; if rejected body also needs rejectionReason (5..500 chars)
+  DELETE /admin/:id
+- Seller (verifyAuth + verifySeller):
+  POST   /seller               create product
+  GET    /seller/mine          list own products (projection hides fileStorageKey)
+  PATCH  /seller/:id           update own product (ownership check in service: 403 if not owner)
+  DELETE /seller/:id           delete own product (403 if not owner)
+- createSellerProduct sets status:"pending", initializes totalSales:0, averageRating:0, reviewCount:0
+- updateSellerProduct: if name|price|fileStorageKey|fullDescription changes on an approved product -> status reset to "pending", rejectionReason:""
+- Public/list responses omit fileStorageKey.
+
+ORDERS (/api/orders)
+- POST   /                     verifyAuth (any role)  create order/checkout
+- GET    /mine                 verifyAuth (any role)  buyer's own orders
+- GET    /seller/sales         verifyAuth + verifySeller  paid orders containing seller's items; returns { summary, sales }
+- POST   /:id/confirm-payment  verifyAuth (any role; service enforces buyerId === req.user.id -> 403)
+    body optional { paymentReference?: string }; sets paymentStatus:"paid", paidAt, increments product.totalSales
+- Order pricing server-verified: effective price = discountPrice if non-null and >=0 else price; platform fee 10%, seller net 90%.
+- Products must be status:"approved" and productId valid ObjectId.
+- Payment status enum: pending|paid|failed|refunded. Order currency: USD|BDT. paymentGateway: stripe|sslcommerz|demo.
+
+REVIEWS (/api/reviews)
+- GET    /:productId           public   list reviews (productId validated as ObjectId)
+- POST   /:productId           verifyAuth (any role)  create OR update (upsert) review
+    Guard: user must have a paid order containing productId (403 otherwise); product must exist (404).
+    Response 201; recalculates product averageRating (1 decimal) and reviewCount.
+- NOTE: No DELETE review route is registered in the codebase.
+
+USERS (/api/users)
+- GET    /me                   verifyAuth (any role)
+- PATCH  /me                   verifyAuth (any role)
+- GET    /admin/all            verifyAuth + verifyAdmin; query search, role
+- PATCH  /admin/:id/role       verifyAuth + verifyAdmin
+- PATCH  /admin/:id/block      verifyAuth + verifyAdmin
+
+SELLER APPLICATIONS (/api/seller-applications)
+- POST   /                     verifyAuth (any role)
+- GET    /me                   verifyAuth (any role)
+- GET    /admin/all            verifyAuth + verifyAdmin; query status
+- PATCH  /admin/:id/review     verifyAuth + verifyAdmin
+
+PAYMENTS (/api/payments)
+- POST   /init                 verifyAuth (any role); body { orderId: string (required), gateway?: "stripe"|"sslcommerz"|"demo" (default "demo") }
+
+ANALYTICS (/api/analytics)
+- GET    /admin                verifyAuth + verifyAdmin
+
+PAYOUTS: No payout route/model/endpoint exists. Only sellerPayoutTotal (order field) and admin analytics sellerPayouts figure exist.
+
+3) VALIDATION SCHEMAS (Zod; controllers use safeParse(req.body), 400 with first issue message on failure)
+
+Product create (POST /api/products/seller) - createProductSchema:
+  name:               string, min 3, max 120                         required
+  category:           string, min 2, max 60                          required
+  shortDescription:   string, min 10, max 240                        required
+  fullDescription:    string, min 20, max 5000                       required
+  thumbnailUrl:       string URL                                     required
+  previewImages:      array of string URL, max 6                     optional, default []
+  fileStorageKey:     string, min 3, max 300                         required
+  fileType:           string, min 2, max 20 (stored uppercase)       required
+  fileSize:           string, min 2, max 30                          required
+  price:              number, min 0                                  required
+  discountPrice:      number, min 0, nullable                        optional
+  tags:               array of string (each min 1, max 30), max 15   optional, default []
+Product update (PATCH /api/products/seller/:id) - updateProductSchema = createProductSchema.partial()
+  (all fields above optional; same constraints). Extra fields stripped by Zod default.
+Product moderation reject schema: rejectionReason string min 5 max 500 (required only when status=="rejected").
+
+Order create (POST /api/orders) - createOrderSchema:
+  items:          array (min 1) of { productId: string min 1 (required), quantity: int min 1 max 20 (default 1) }   required
+  currency:       enum ["USD","BDT"]              optional, default "USD"
+  paymentGateway: enum ["stripe","sslcommerz","demo"]  optional, default "stripe"
+
+Review create/update (POST /api/reviews/:productId) - createReviewSchema:
+  rating:  int, min 1, max 5      required
+  comment: string, min 5, max 1000  required
+  (no update schema; same endpoint upserts existing review by productId+userId)
+
+Other schemas (for reference):
+- user updateProfileSchema: name (string 2..60), image (URL or ""), phone (string max 25 or ""), bio (string max 500 or "") - all optional
+- user changeRoleSchema: { role: enum ["buyer","seller","admin"] }
+- user toggleBlockSchema: { isBlocked: boolean }
+- sellerApp createSellerAppSchema: storeName (2..80 req), storeDescription (15..600 req), portfolioUrl (URL or "" opt), specialty (max 100 or "" opt)
+- sellerApp reviewSellerAppSchema: status enum ["approved","rejected"] req, reviewNote (max 400 or "" opt)
+
+4) RESPONSE ENVELOPE
+Success (sendResponse): { success: true, message: string, data?: any, meta?: { total, page, limit, totalPages } }
+  - data included only if defined; meta only if defined.
+  - Product list GET /api/products uses data = items array and meta = { total, page, limit, totalPages }.
+  - All other 200/201 responses in controllers pass data only (no meta); errors have no data/meta.
+Errors (errorHandler): { success: false, message: string, stack?: string (only when NODE_ENV==="development") }
+Not found: 404 { success: false, message: "Route not found: <originalUrl>" }
+  - Validation failures throw AppError(400, firstIssueMessage).
+  - Status codes: 201 for product create, order create, review save, seller application create; 200 otherwise.
+  - Health endpoint returns extra fields (db, timestamp) and is not via sendResponse.

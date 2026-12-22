@@ -51,6 +51,30 @@ export const sellerSales = catchAsync(async (req: Request, res: Response) => {
   });
 });
 
+export const downloadOrderItem = catchAsync(async (req: Request, res: Response) => {
+  const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+  const rawParam = req.params.productId;
+  const paramProductId = Array.isArray(rawParam) ? rawParam[0] : rawParam;
+  const queryProductId =
+    typeof req.query.productId === "string" && req.query.productId.trim()
+      ? req.query.productId.trim()
+      : undefined;
+
+  const data = await orderService.getOrderDownloadLink(
+    id,
+    { id: req.user!.id, role: req.user!.role },
+    paramProductId || queryProductId
+  );
+
+  sendResponse({
+    res,
+    statusCode: 200,
+    success: true,
+    message: "Download authorized",
+    data,
+  });
+});
+
 export const confirmPayment = catchAsync(async (req: Request, res: Response) => {
   const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
   const reference =

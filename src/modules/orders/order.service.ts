@@ -160,6 +160,84 @@ export async function getSellerSales(sellerId: string) {
   };
 }
 
+export async function getOrderDownloadLink(
+  orderId: string,
+  requester: { id: string; role: string },
+  requestedProductId?: string
+) {
+  const db = await connectDB();
+  const ordersCol = db.collection<OrderDoc>("orders");
+  const productsCol = db.collection<ProductDoc>("products");
+  const docId = toObjectId(orderId, "Order ID");
+
+  const order = await ordersCol.findOne({ _id: docId });
+  if (!order) throw new AppError(404, "Order not found");
+
+  if (order.buyerId !== requester.id && requester.role !== "admin") {
+    throw new AppError(403, "Forbidden: You do not have access to this order");
+  }
+
+  const paymentStatus = order.paymentStatus as string;
+  if (paymentStatus !== "paid" && paymentStatus !== "completed") {
+    throw new AppError(
+      403,
+      "Forbidden: Order payment is still pending. Complete payment before downloading."
+    );
+  }
+
+  let item = order.items.find((i) => i.productId === requestedProductId);
+  if (!requestedProductId) {
+    if (order.items.length === 1) {
+      item = order.items[0];
+    } else if (order.items.length > 1) {
+      throw new AppError(
+        400,
+        "productId query parameter is required for orders with multiple items"
+      );
+    }
+  }
+  if (!item) {
+    throw new AppError(
+      404,
+      requestedProductId
+        ? `Product ${requestedProductId} was not found in this order`
+        : "This order has no downloadable items"
+    );
+  }
+
+  if (!ObjectId.isValid(item.productId)) {
+    throw new AppError(400, "Invalid product ID in order item");
+  }
+  const product = await productsCol.findOne({
+    _id: new ObjectId(item.productId),
+  });
+  if (!product) throw new AppError(404, "Purchased product not found");
+
+  const stored =
+    product as ProductDoc & { fileUrl?: string; downloadUrl?: string };
+  const storedUrl = stored.fileUrl || stored.downloadUrl;
+  const rawStorageKey =
+    typeof product.fileStorageKey === "string"
+      ? product.fileStorageKey.trim()
+      : "";
+  const storageKeyAsUrl = /^https?:\/\//i.test(rawStorageKey)
+    ? rawStorageKey
+    : undefined;
+  const downloadUrl =
+    storedUrl ||
+    storageKeyAsUrl ||
+    `/api/products/${item.productId}/download`;
+
+  return {
+    orderId: docId.toString(),
+    productId: item.productId,
+    productName: product.name,
+    fileType: product.fileType,
+    fileSize: product.fileSize,
+    downloadUrl,
+  };
+}
+
 export async function confirmOrderPayment(
   orderId: string,
   buyerId: string,
