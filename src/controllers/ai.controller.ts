@@ -16,6 +16,8 @@ type CatalogProduct = ProductDoc & { _id: ObjectId; id?: string };
 type Recommendation = { productId: string; reason: string };
 
 const CLOSEST_CATALOG_NOTE = "Showing closest catalog assets for your prompt.";
+const GEMINI_TIMEOUT_MS = 15000;
+const GEMINI_DEFAULT_MODEL = "gemini-3.5-flash-lite";
 
 const CATALOG_PROJECTION = {
   _id: 1,
@@ -71,13 +73,17 @@ class GeminiError extends Error {
   }
 }
 
+function stripMarkdownCodeFences(text: string): string {
+  const trimmed = text.trim();
+  const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  return fenced ? fenced[1].trim() : trimmed;
+}
+
 function parseRecommendationResponse(text: string): {
   recommendations: Recommendation[];
   summary: string;
 } | null {
-  const trimmed = text.trim();
-  const fenceMatch = trimmed.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
-  const jsonText = fenceMatch ? fenceMatch[1].trim() : trimmed;
+  const jsonText = stripMarkdownCodeFences(text);
 
   let parsed: unknown;
   try {
@@ -129,30 +135,42 @@ function resolveProduct(
   return lookup.get(candidateId.trim().toLowerCase());
 }
 
-async function getAiRecommendations(
+function redactSecret(value: string, secret: string): string {
+  return secret ? value.replaceAll(secret, "[redacted]") : value;
+}
+
+type GeminiCatalogItem = {
+  productId: string;
+  id: string;
+  slug: string;
+  title: string;
+  category: string;
+  price: number;
+  discountPrice: number | null;
+  sellerName: string;
+  rating: number;
+  tags: string[];
+  fileType: string;
+};
+
+async function requestGeminiRecommendations(
   query: string,
-  products: CatalogProduct[],
+  catalog: GeminiCatalogItem[],
   lookup: Map<string, CatalogProduct>,
   limit: number,
   apiKey: string,
   model: string
-) {
-  const catalog = products.map((product) => ({
-    productId: product._id.toString(),
-    id: product.id ?? product._id.toString(),
-    slug: product.slug,
-    title: product.name,
-    category: product.category,
-    price: product.price,
-    discountPrice: product.discountPrice ?? null,
-    sellerName: product.sellerName,
-    rating: product.averageRating,
-    tags: product.tags ?? [],
-    fileType: product.fileType ?? "",
-  }));
+): Promise<{ recommendations: Recommendation[]; summary: string }> {
+  const prompt = [
+    "Recommend products from this catalog for the user's request.",
+    `Return JSON only with this shape: {"recommendations":[{"productId":"catalog productId","reason":"brief reason"}],"summary":"brief summary"}.`,
+    `Return at most ${limit} recommendations and only use productIds from the catalog.`,
+    `User request: ${query}`,
+    `Catalog: ${JSON.stringify(catalog)}`,
+  ].join("\n");
 
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 15000);
+  const timeoutId = setTimeout(() => controller.abort(), GEMINI_TIMEOUT_MS);
 
   let response: globalThis.Response;
   try {
@@ -161,27 +179,12 @@ async function getAiRecommendations(
       {
         method: "POST",
         headers: {
-          "Content-Type": "application/json",
           "x-goog-api-key": apiKey,
+          "Content-Type": "application/json",
         },
         signal: controller.signal,
         body: JSON.stringify({
-          contents: [
-            {
-              role: "user",
-              parts: [
-                {
-                  text: [
-                    "Recommend products from this catalog for the user's request.",
-                    `Return JSON only with this shape: {"recommendations":[{"productId":"catalog productId","reason":"brief reason"}],"summary":"brief summary"}.`,
-                    `Return at most ${limit} recommendations and only use productIds from the catalog.`,
-                    `User request: ${query}`,
-                    `Catalog: ${JSON.stringify(catalog)}`,
-                  ].join("\n"),
-                },
-              ],
-            },
-          ],
+          contents: [{ parts: [{ text: prompt }] }],
           generationConfig: { responseMimeType: "application/json" },
         }),
       }
@@ -195,7 +198,7 @@ async function getAiRecommendations(
     throw new GeminiError(
       isTimeout ? "timeout" : "network",
       isTimeout
-        ? `Gemini request timed out after 15000ms: ${errorMessage}`
+        ? `Gemini request timed out after ${GEMINI_TIMEOUT_MS}ms: ${errorMessage}`
         : `Gemini request failed: ${errorMessage}`
     );
   } finally {
@@ -246,6 +249,72 @@ async function getAiRecommendations(
     .slice(0, limit);
 
   return { recommendations, summary: result.summary };
+}
+
+async function getAiRecommendations(
+  query: string,
+  products: CatalogProduct[],
+  lookup: Map<string, CatalogProduct>,
+  limit: number,
+  apiKey: string,
+  model: string
+): Promise<{ recommendations: Recommendation[]; summary: string }> {
+  const catalog: GeminiCatalogItem[] = products.map((product) => ({
+    productId: product._id.toString(),
+    id: product.id ?? product._id.toString(),
+    slug: product.slug,
+    title: product.name,
+    category: product.category,
+    price: product.price,
+    discountPrice: product.discountPrice ?? null,
+    sellerName: product.sellerName,
+    rating: product.averageRating,
+    tags: product.tags ?? [],
+    fileType: product.fileType ?? "",
+  }));
+
+  try {
+    return await requestGeminiRecommendations(
+      query,
+      catalog,
+      lookup,
+      limit,
+      apiKey,
+      model
+    );
+  } catch (error) {
+    const canRetryWithDefaultModel =
+      model !== GEMINI_DEFAULT_MODEL &&
+      error instanceof GeminiError &&
+      error.code === "http" &&
+      error.upstreamStatus === 404;
+
+    if (!canRetryWithDefaultModel) throw error;
+
+    const failureMessage = redactSecret(
+      error instanceof Error ? error.message : "Unknown Gemini error",
+      apiKey
+    );
+    console.error(
+      "[AI recommendations] Gemini model returned 404; retrying with default model",
+      {
+        status: error.upstreamStatus ?? null,
+        errorMessage: failureMessage,
+        model,
+        fallbackModel: GEMINI_DEFAULT_MODEL,
+        query,
+      }
+    );
+
+    return requestGeminiRecommendations(
+      query,
+      catalog,
+      lookup,
+      limit,
+      apiKey,
+      GEMINI_DEFAULT_MODEL
+    );
+  }
 }
 
 function tokenize(value: string): string[] {
@@ -468,8 +537,7 @@ export const getRecommendations = catchAsync(async (req: Request, res: Response)
     process.env.GEMINI_API_KEY?.trim() ||
     process.env.AI_API_KEY?.trim() ||
     "";
-  const model =
-    process.env.AI_MODEL?.trim() || "gemini-2.5-flash";
+  const model = process.env.AI_MODEL?.trim() || GEMINI_DEFAULT_MODEL;
 
   let recommendations: Recommendation[];
   let summary: string;
@@ -530,15 +598,16 @@ export const getRecommendations = catchAsync(async (req: Request, res: Response)
     } catch (error) {
       const geminiError = error instanceof GeminiError ? error : null;
       const failureCode = geminiError?.code ?? "unexpected_error";
-      const failureMessage = (
-        error instanceof Error ? error.message : "Unknown Gemini error"
-      ).replaceAll(apiKey, "[redacted]");
+      const failureMessage = redactSecret(
+        error instanceof Error ? error.message : "Unknown Gemini error",
+        apiKey
+      );
       console.error(
         "[AI recommendations] provider=fallback reason=gemini_failure",
         {
           failureCode,
-          upstreamStatus: geminiError?.upstreamStatus ?? null,
-          errorMessage: failureMessage.slice(0, 500),
+          status: geminiError?.upstreamStatus ?? null,
+          errorMessage: failureMessage,
           model,
           query,
         }
