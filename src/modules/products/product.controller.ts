@@ -4,6 +4,7 @@ import { sendResponse } from "../../utils/apiResponse";
 import { AppError } from "../../middlewares/errorHandler";
 import { createProductSchema, rejectProductSchema, updateProductSchema } from "./product.validation";
 import * as productService from "./product.service";
+import { sendAssetDownload, wantsJsonDownload } from "../../utils/fileDownload";
 
 export const listProducts = catchAsync(async (req: Request, res: Response) => {
   const sortRaw = typeof req.query.sort === "string" ? req.query.sort : undefined;
@@ -185,11 +186,24 @@ export const adminRemoveProduct = catchAsync(async (req: Request, res: Response)
 export const downloadProduct = catchAsync(async (req: Request, res: Response) => {
   const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
   const data = await productService.getVerifiedDownloadKey(id, req.user!.id);
-  sendResponse({
-    res,
-    statusCode: 200,
-    success: true,
-    message: "Download authorized",
-    data,
+
+  if (wantsJsonDownload(req)) {
+    sendResponse({
+      res,
+      statusCode: 200,
+      success: true,
+      message: "Download authorized",
+      data,
+    });
+    return;
+  }
+
+  await sendAssetDownload(req, res, {
+    orderId: data.orderId,
+    productId: data.productId,
+    productName: data.productName,
+    fileType: data.fileType,
+    fileSize: data.fileSize,
+    storageKey: data.storageKey,
   });
 });

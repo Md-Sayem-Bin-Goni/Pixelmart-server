@@ -234,6 +234,7 @@ export async function getOrderDownloadLink(
     productName: product.name,
     fileType: product.fileType,
     fileSize: product.fileSize,
+    storageKey: rawStorageKey,
     downloadUrl,
   };
 }

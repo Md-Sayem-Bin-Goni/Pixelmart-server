@@ -4,6 +4,7 @@ import { sendResponse } from "../../utils/apiResponse";
 import { AppError } from "../../middlewares/errorHandler";
 import { createOrderSchema } from "./order.validation";
 import * as orderService from "./order.service";
+import { sendAssetDownload, wantsJsonDownload } from "../../utils/fileDownload";
 
 export const createOrder = catchAsync(async (req: Request, res: Response) => {
   const parsed = createOrderSchema.safeParse(req.body);
@@ -66,12 +67,25 @@ export const downloadOrderItem = catchAsync(async (req: Request, res: Response) 
     paramProductId || queryProductId
   );
 
-  sendResponse({
-    res,
-    statusCode: 200,
-    success: true,
-    message: "Download authorized",
-    data,
+  if (wantsJsonDownload(req)) {
+    sendResponse({
+      res,
+      statusCode: 200,
+      success: true,
+      message: "Download authorized",
+      data,
+    });
+    return;
+  }
+
+  await sendAssetDownload(req, res, {
+    orderId: data.orderId,
+    productId: data.productId,
+    productName: data.productName,
+    fileType: data.fileType,
+    fileSize: data.fileSize,
+    storageKey: data.storageKey,
+    remoteUrl: data.downloadUrl,
   });
 });
 

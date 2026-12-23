@@ -363,5 +363,6 @@ export async function getVerifiedDownloadKey(productId: string, buyerId: string)
     fileType: product.fileType,
     fileSize: product.fileSize,
     storageKey: product.fileStorageKey,
+    orderId: String(paidOrder._id),
   };
 }
