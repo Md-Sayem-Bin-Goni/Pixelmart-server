@@ -7,8 +7,15 @@ const client = new MongoClient(env.mongodbUri);
 const db = client.db(env.dbName);
 
 const isProd = env.nodeEnv === "production";
+const PRODUCTION_CLIENT_URL = "https://pixelmart-client-sandy.vercel.app";
 const trustedOrigins = Array.from(
-  new Set([env.frontendUrl, "http://localhost:3000"].filter(Boolean))
+  new Set(
+    [
+      env.frontendUrl,
+      PRODUCTION_CLIENT_URL,
+      isProd ? undefined : "http://localhost:3000",
+    ].filter((origin): origin is string => Boolean(origin))
+  )
 );
 
 export const auth = betterAuth({
@@ -58,6 +65,8 @@ export const auth = betterAuth({
     defaultCookieAttributes: {
       sameSite: isProd ? "none" : "lax",
       secure: isProd,
+      httpOnly: true,
+      path: "/",
     },
   },
 });

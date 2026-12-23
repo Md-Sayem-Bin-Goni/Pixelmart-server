@@ -19,12 +19,19 @@ import { aiRoutes } from "./routes/ai.routes.js";
 
 const app = express();
 
-if (env.nodeEnv === "production") {
-  app.set("trust proxy", 1);
-}
+// Vercel terminates TLS at its proxy; trust the first proxy hop so Secure
+// cookies and request protocol detection work correctly.
+app.set("trust proxy", 1);
 
+const PRODUCTION_CLIENT_URL = "https://pixelmart-client-sandy.vercel.app";
 const allowedOrigins = Array.from(
-  new Set([env.frontendUrl, "http://localhost:3000"].filter(Boolean))
+  new Set(
+    [
+      env.frontendUrl,
+      PRODUCTION_CLIENT_URL,
+      env.nodeEnv === "production" ? undefined : "http://localhost:3000",
+    ].filter((origin): origin is string => Boolean(origin))
+  )
 );
 
 // 1. CORS (সবসময় সবার আগে)
