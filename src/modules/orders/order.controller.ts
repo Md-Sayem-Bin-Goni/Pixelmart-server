@@ -41,6 +41,21 @@ export const myOrders = catchAsync(async (req: Request, res: Response) => {
   });
 });
 
+export const getOrderById = catchAsync(async (req: Request, res: Response) => {
+  const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+  const data = await orderService.getOrderById(id, {
+    id: req.user!.id,
+    role: req.user!.role,
+  });
+  sendResponse({
+    res,
+    statusCode: 200,
+    success: true,
+    message: "Order fetched successfully",
+    data,
+  });
+});
+
 export const sellerSales = catchAsync(async (req: Request, res: Response) => {
   const data = await orderService.getSellerSales(req.user!.id);
   sendResponse({

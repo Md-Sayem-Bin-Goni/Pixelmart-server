@@ -110,6 +110,25 @@ export async function getMyOrders(buyerId: string) {
     .toArray();
 }
 
+export async function getOrderById(
+  orderId: string,
+  requester: { id: string; role: string }
+) {
+  const docId = toObjectId(orderId, "Order ID");
+  const db = await connectDB();
+  const order = await db.collection<OrderDoc>("orders").findOne({ _id: docId });
+
+  if (!order) {
+    throw new AppError(404, "Order not found");
+  }
+
+  if (order.buyerId !== requester.id && requester.role !== "admin") {
+    throw new AppError(403, "Forbidden: You do not have access to this order");
+  }
+
+  return order;
+}
+
 export async function getSellerSales(sellerId: string) {
   const db = await connectDB();
   const orders = await db

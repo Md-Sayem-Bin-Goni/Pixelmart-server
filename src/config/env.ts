@@ -31,4 +31,5 @@ export const env = {
   geminiApiKey:
     process.env.GEMINI_API_KEY?.trim() || process.env.AI_API_KEY?.trim() || "",
   aiModel: process.env.AI_MODEL?.trim() || "gemini-2.5-flash",
+  imgbbApiKey: process.env.IMGBB_API_KEY?.trim() ?? "",
 };

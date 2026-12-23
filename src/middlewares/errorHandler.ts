@@ -3,10 +3,12 @@ import { env } from "../config/env.js";
 
 export class AppError extends Error {
   statusCode: number;
+  code?: string;
 
-  constructor(statusCode: number, message: string) {
+  constructor(statusCode: number, message: string, code?: string) {
     super(message);
     this.statusCode = statusCode;
+    this.code = code;
     Object.setPrototypeOf(this, AppError.prototype);
   }
 }
@@ -19,7 +21,7 @@ export function notFoundHandler(req: Request, res: Response) {
 }
 
 export function errorHandler(
-  err: Error & { statusCode?: number },
+  err: Error & { statusCode?: number; code?: string },
   _req: Request,
   res: Response,
   _next: NextFunction
@@ -30,6 +32,7 @@ export function errorHandler(
   return res.status(statusCode).json({
     success: false,
     message,
+    ...(err.code ? { code: err.code } : {}),
     ...(env.nodeEnv === "development" ? { stack: err.stack } : {}),
   });
 }

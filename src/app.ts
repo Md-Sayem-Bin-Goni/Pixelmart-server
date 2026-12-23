@@ -12,6 +12,7 @@ import { orderRoutes } from "./modules/orders/order.route.js";
 import { paymentRoutes } from "./modules/payments/payment.route.js";
 import { reviewRoutes } from "./modules/reviews/review.route.js";
 import { analyticsRoutes } from "./modules/analytics/analytics.route.js";
+import { uploadRoutes } from "./modules/uploads/upload.route.js";
 import { connectDB } from "./config/db.js";
 import { requestLogger } from "./middlewares/requestLogger.js";
 import { notFoundHandler } from "./middlewares/notFound.js";
@@ -45,6 +46,9 @@ app.use(
 
 // 2. Better Auth handler (অবশ্যই express.json() এর আগে রাখতে হবে)
 app.all("/api/auth/{*splat}", toNodeHandler(auth));
+
+// 2b. Upload proxy route (uses route-specific 8mb JSON body limit)
+app.use("/api/uploads", uploadRoutes);
 
 // 3. Body parsers
 app.use(express.json({ type: ["application/json", "application/*+json"] }));
