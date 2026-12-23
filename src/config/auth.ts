@@ -1,10 +1,39 @@
 import { betterAuth } from "better-auth";
 import { mongodbAdapter } from "better-auth/adapters/mongodb";
-import { MongoClient } from "mongodb";
+import type { Db } from "mongodb";
+import { connectDB, getSharedDb } from "./db.js";
 import { env } from "./env.js";
 
-const client = new MongoClient(env.mongodbUri);
-const db = client.db(env.dbName);
+// Resolve the shared Db dynamically so a failed/closed connection is replaced
+// by the next successful reconnect instead of reusing a stale topology.
+const sharedDb = new Proxy({} as Db, {
+  get(_target, prop) {
+    const db = getSharedDb();
+    const value = Reflect.get(db, prop, db);
+    return typeof value === "function" ? value.bind(db) : value;
+  },
+});
+
+const database = (
+  options: Parameters<ReturnType<typeof mongodbAdapter>>[0]
+) => {
+  const adapter = mongodbAdapter(sharedDb)(options);
+  return new Proxy(adapter, {
+    get(target, prop, receiver) {
+      const value = Reflect.get(target, prop, receiver);
+      if (typeof value !== "function") return value;
+      return async (...args: unknown[]) => {
+        // Ensure the shared MongoDB connection is established before running
+        // any Better Auth query (and reconnect if a prior attempt failed).
+        await connectDB();
+        return (value as (...methodArgs: unknown[]) => unknown).apply(
+          target,
+          args
+        );
+      };
+    },
+  });
+};
 
 const isProd = env.nodeEnv === "production";
 const PRODUCTION_CLIENT_URL = "https://pixelmart-client-sandy.vercel.app";
@@ -19,7 +48,7 @@ const trustedOrigins = Array.from(
 );
 
 export const auth = betterAuth({
-  database: mongodbAdapter(db),
+  database,
   secret: env.betterAuthSecret,
   baseURL: env.betterAuthUrl,
   trustedOrigins,
