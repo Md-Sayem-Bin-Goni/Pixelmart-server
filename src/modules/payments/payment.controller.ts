@@ -1,8 +1,6 @@
 import { Request, Response } from "express";
 import { catchAsync } from "../../utils/catchAsync";
 import { sendResponse } from "../../utils/apiResponse";
-import { AppError } from "../../middlewares/errorHandler";
-import { PaymentGateway } from "../orders/order.model";
 import * as paymentService from "./payment.service";
 
 function extractCallbackParams(req: Request) {
@@ -23,38 +21,41 @@ function extractCallbackParams(req: Request) {
     tranId: getString("tran_id"),
     valId: getString("val_id"),
     status: getString("status"),
+    checkoutSource: getString("value_b"),
   };
 }
 
 export const initPayment = catchAsync(async (req: Request, res: Response) => {
-  const orderId = typeof req.body?.orderId === "string" ? req.body.orderId : "";
-  const rawGateway =
-    typeof req.body?.gateway === "string" ? req.body.gateway : "demo";
-
-  if (!orderId) {
-    throw new AppError(400, "orderId is required");
-  }
-
-  const allowed: PaymentGateway[] = ["stripe", "sslcommerz", "demo"];
-  const gateway: PaymentGateway = allowed.includes(rawGateway as PaymentGateway)
-    ? (rawGateway as PaymentGateway)
-    : "demo";
-
+  const body = (req.body ?? {}) as Record<string, unknown>;
   const host = req.get("host");
   const requestOrigin = host ? `${req.protocol}://${host}` : undefined;
 
   const data = await paymentService.initializePayment(
-    orderId,
-    req.user!.id,
-    gateway,
-    requestOrigin
+    {
+      id: req.user!.id,
+      name: req.user!.name || "PixelMart Buyer",
+      email: req.user!.email || "buyer@pixelmart.local",
+    },
+    {
+      orderId: typeof body.orderId === "string" ? body.orderId.trim() : undefined,
+      productId:
+        typeof body.productId === "string" ? body.productId.trim() : undefined,
+      quantity:
+        typeof body.quantity === "number" ? body.quantity : undefined,
+      items: Array.isArray(body.items)
+        ? (body.items as Array<{ productId: string; quantity?: number }>)
+        : undefined,
+      currency: body.currency === "USD" || body.currency === "BDT" ? body.currency : undefined,
+      isCartCheckout: body.isCartCheckout === true,
+      requestOrigin,
+    }
   );
 
   sendResponse({
     res,
     statusCode: 200,
     success: true,
-    message: "Payment initialized",
+    message: "SSLCommerz payment initialized",
     data,
   });
 });
@@ -80,9 +81,10 @@ export const sslcommerzSuccess = catchAsync(async (req: Request, res: Response) 
 
 export const sslcommerzFail = catchAsync(async (req: Request, res: Response) => {
   const params = extractCallbackParams(req);
-  const result = await paymentService.markOrderPaymentFailed(
+  const result = await paymentService.markOrderPaymentStatus(
     params.orderId,
-    params.tranId
+    params.tranId,
+    "failed"
   );
   const redirectUrl = paymentService.buildFrontendPaymentRedirect("failed", {
     orderId: result.orderId,
@@ -93,9 +95,14 @@ export const sslcommerzFail = catchAsync(async (req: Request, res: Response) => 
 
 export const sslcommerzCancel = catchAsync(async (req: Request, res: Response) => {
   const params = extractCallbackParams(req);
+  const result = await paymentService.markOrderPaymentStatus(
+    params.orderId,
+    params.tranId,
+    "cancelled"
+  );
   const redirectUrl = paymentService.buildFrontendPaymentRedirect("cancelled", {
-    orderId: params.orderId,
-    tranId: params.tranId,
+    orderId: result.orderId,
+    tranId: result.tranId,
   });
   return res.redirect(303, redirectUrl);
 });

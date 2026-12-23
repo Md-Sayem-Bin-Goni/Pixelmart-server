@@ -1,7 +1,7 @@
 import { ObjectId } from "mongodb";
 
-export type PaymentStatus = "pending" | "paid" | "failed" | "refunded";
-export type PaymentGateway = "stripe" | "sslcommerz" | "demo";
+export type PaymentStatus = "pending" | "paid" | "failed" | "cancelled" | "refunded";
+export type PaymentGateway = "sslcommerz";
 
 export interface OrderItem {
   productId: string;

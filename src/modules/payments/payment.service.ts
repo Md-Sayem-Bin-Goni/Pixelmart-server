@@ -2,8 +2,8 @@ import { ObjectId } from "mongodb";
 import { connectDB } from "../../config/db";
 import { env } from "../../config/env";
 import { AppError } from "../../middlewares/errorHandler";
-import { OrderDoc, PaymentGateway } from "../orders/order.model";
-import { confirmOrderPayment } from "../orders/order.service";
+import { OrderDoc } from "../orders/order.model";
+import { confirmOrderPayment, createOrder } from "../orders/order.service";
 
 interface SslcommerzInitResponse {
   status?: string;
@@ -19,6 +19,16 @@ interface SslcommerzValidationResponse {
   amount?: string;
   currency?: string;
   value_a?: string;
+}
+
+export interface InitializeSslcommerzInput {
+  orderId?: string;
+  productId?: string;
+  quantity?: number;
+  items?: Array<{ productId: string; quantity?: number }>;
+  currency?: "USD" | "BDT";
+  isCartCheckout?: boolean;
+  requestOrigin?: string;
 }
 
 function getSslcommerzConfig() {
@@ -52,139 +62,154 @@ export function buildFrontendPaymentRedirect(
 }
 
 export async function initializePayment(
-  orderId: string,
-  buyerId: string,
-  gateway: PaymentGateway,
-  requestOrigin?: string
+  buyer: { id: string; name: string; email: string },
+  input: InitializeSslcommerzInput
 ) {
+  const ssl = getSslcommerzConfig();
+  if (!ssl.storeId || !ssl.storePassword) {
+    throw new AppError(
+      400,
+      "SSLCommerz is not configured. Please set SSLCOMMERZ_STORE_ID and SSLCOMMERZ_STORE_PASSWORD."
+    );
+  }
+
   const db = await connectDB();
   const ordersCol = db.collection<OrderDoc>("orders");
 
-  if (!ObjectId.isValid(orderId)) {
-    throw new AppError(400, "Invalid Order ID");
+  let order: OrderDoc | null = null;
+
+  if (input.orderId) {
+    if (!ObjectId.isValid(input.orderId)) {
+      throw new AppError(400, "Invalid Order ID");
+    }
+    order = await ordersCol.findOne({ _id: new ObjectId(input.orderId) });
+    if (!order) throw new AppError(404, "Order not found");
+    if (order.buyerId !== buyer.id) {
+      throw new AppError(403, "Forbidden: You can only pay for your own order");
+    }
+    if (order.paymentStatus === "paid") {
+      throw new AppError(400, "Order is already paid");
+    }
+  } else {
+    const orderItems =
+      Array.isArray(input.items) && input.items.length > 0
+        ? input.items.map((item) => ({
+            productId: item.productId,
+            quantity: Math.max(1, Math.min(20, Number(item.quantity ?? 1) || 1)),
+          }))
+        : input.productId
+          ? [
+              {
+                productId: input.productId,
+                quantity: Math.max(1, Math.min(20, Number(input.quantity ?? 1) || 1)),
+              },
+            ]
+          : [];
+
+    if (orderItems.length === 0) {
+      throw new AppError(400, "Either orderId, productId, or items is required");
+    }
+
+    order = await createOrder(buyer, {
+      items: orderItems,
+      currency: input.currency ?? "BDT",
+      paymentGateway: "sslcommerz",
+    });
   }
 
-  const order = await ordersCol.findOne({ _id: new ObjectId(orderId) });
-  if (!order) throw new AppError(404, "Order not found");
-  if (order.buyerId !== buyerId) {
-    throw new AppError(403, "Forbidden: You can only pay for your own order");
-  }
-  if (order.paymentStatus === "paid") {
-    throw new AppError(400, "Order is already paid");
-  }
-
-  const sessionRef = `${gateway.toUpperCase()}_${order.orderNumber}_${Date.now()}`;
+  const sessionRef = `SSLCOMMERZ_${order.orderNumber}_${Date.now()}`;
 
   await ordersCol.updateOne(
     { _id: order._id },
     {
       $set: {
-        paymentGateway: gateway,
+        paymentGateway: "sslcommerz",
         paymentReference: sessionRef,
+        paymentStatus: "pending",
         updatedAt: new Date(),
       },
     }
   );
 
-  if (gateway === "sslcommerz") {
-    const ssl = getSslcommerzConfig();
-    if (!ssl.storeId || !ssl.storePassword) {
-      throw new AppError(
-        400,
-        "SSLCommerz is not configured. Please set SSLCOMMERZ_STORE_ID and SSLCOMMERZ_STORE_PASSWORD."
-      );
-    }
+  const serverBaseUrl = normalizeBaseUrl(
+    process.env.BETTER_AUTH_URL?.trim() || input.requestOrigin || env.betterAuthUrl
+  );
+  const productNames = order.items
+    .map((item) => item.productName)
+    .join(", ")
+    .slice(0, 250);
 
-    const serverBaseUrl = normalizeBaseUrl(
-      process.env.BETTER_AUTH_URL?.trim() || requestOrigin || env.betterAuthUrl
-    );
-    const productNames = order.items.map((item) => item.productName).join(", ").slice(0, 250);
+  const formData = new URLSearchParams({
+    store_id: ssl.storeId,
+    store_passwd: ssl.storePassword,
+    total_amount: String(order.subtotal.toFixed(2)),
+    currency: order.currency || "BDT",
+    tran_id: sessionRef,
+    success_url: `${serverBaseUrl}/api/payments/sslcommerz/success`,
+    fail_url: `${serverBaseUrl}/api/payments/sslcommerz/fail`,
+    cancel_url: `${serverBaseUrl}/api/payments/sslcommerz/cancel`,
+    ipn_url: `${serverBaseUrl}/api/payments/sslcommerz/ipn`,
+    shipping_method: "NO",
+    product_name: productNames || `Order ${order.orderNumber}`,
+    product_category: "Digital Products",
+    product_profile: "non-physical-goods",
+    cus_name: order.buyerName || buyer.name || "PixelMart Buyer",
+    cus_email: order.buyerEmail || buyer.email || "buyer@pixelmart.local",
+    cus_add1: "Online",
+    cus_city: "Dhaka",
+    cus_country: "Bangladesh",
+    cus_phone: "01700000000",
+    value_a: order._id!.toString(),
+    value_b: input.isCartCheckout ? "cart" : "direct",
+  });
 
-    const formData = new URLSearchParams({
-      store_id: ssl.storeId,
-      store_passwd: ssl.storePassword,
-      total_amount: String(order.subtotal.toFixed(2)),
-      currency: order.currency || "BDT",
-      tran_id: sessionRef,
-      success_url: `${serverBaseUrl}/api/payments/sslcommerz/success`,
-      fail_url: `${serverBaseUrl}/api/payments/sslcommerz/fail`,
-      cancel_url: `${serverBaseUrl}/api/payments/sslcommerz/cancel`,
-      ipn_url: `${serverBaseUrl}/api/payments/sslcommerz/ipn`,
-      shipping_method: "NO",
-      product_name: productNames || `Order ${order.orderNumber}`,
-      product_category: "Digital Products",
-      product_profile: "non-physical-goods",
-      cus_name: order.buyerName || "PixelMart Buyer",
-      cus_email: order.buyerEmail || "buyer@pixelmart.local",
-      cus_add1: "Online",
-      cus_city: "Dhaka",
-      cus_country: "Bangladesh",
-      cus_phone: "01700000000",
-      value_a: order._id!.toString(),
+  let initResponse: Response;
+  try {
+    initResponse = await fetch(`${ssl.baseUrl}/gwprocess/v4/api.php`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/x-www-form-urlencoded",
+      },
+      body: formData.toString(),
+      signal: AbortSignal.timeout(15000),
     });
-
-    let initResponse: Response;
-    try {
-      initResponse = await fetch(`${ssl.baseUrl}/gwprocess/v4/api.php`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/x-www-form-urlencoded",
-        },
-        body: formData.toString(),
-        signal: AbortSignal.timeout(15000),
-      });
-    } catch (error) {
-      throw new AppError(
-        502,
-        `Failed to connect to SSLCommerz ${ssl.isLive ? "live" : "sandbox"} API: ${
-          error instanceof Error ? error.message : "Network error"
-        }`
-      );
-    }
-
-    if (!initResponse.ok) {
-      throw new AppError(
-        502,
-        `SSLCommerz session initialization failed with HTTP ${initResponse.status}`
-      );
-    }
-
-    const payload = (await initResponse.json().catch(() => null)) as
-      | SslcommerzInitResponse
-      | null;
-
-    if (!payload?.GatewayPageURL) {
-      throw new AppError(
-        502,
-        payload?.failedreason || "SSLCommerz did not return a payment gateway URL"
-      );
-    }
-
-    return {
-      orderId: order._id!.toString(),
-      orderNumber: order.orderNumber,
-      amount: order.subtotal,
-      currency: order.currency,
-      gateway,
-      mode: ssl.isLive ? "live" : "sandbox",
-      sessionReference: sessionRef,
-      gatewayConfigured: true,
-      gatewayUrl: payload.GatewayPageURL,
-      paymentUrl: payload.GatewayPageURL,
-      clientUrl: env.frontendUrl,
-    };
+  } catch (error) {
+    throw new AppError(
+      502,
+      `Failed to connect to SSLCommerz ${ssl.isLive ? "live" : "sandbox"} API: ${
+        error instanceof Error ? error.message : "Network error"
+      }`
+    );
   }
 
-  const hasStripeKey = Boolean(process.env.STRIPE_SECRET_KEY);
+  if (!initResponse.ok) {
+    throw new AppError(
+      502,
+      `SSLCommerz session initialization failed with HTTP ${initResponse.status}`
+    );
+  }
+
+  const payload = (await initResponse.json().catch(() => null)) as
+    | SslcommerzInitResponse
+    | null;
+
+  if (!payload?.GatewayPageURL) {
+    throw new AppError(
+      502,
+      payload?.failedreason || "SSLCommerz did not return a payment gateway URL"
+    );
+  }
 
   return {
+    gatewayPageURL: payload.GatewayPageURL,
     orderId: order._id!.toString(),
     orderNumber: order.orderNumber,
     amount: order.subtotal,
     currency: order.currency,
-    gateway,
+    gateway: "sslcommerz" as const,
+    mode: ssl.isLive ? "live" : "sandbox",
     sessionReference: sessionRef,
-    gatewayConfigured: gateway === "stripe" ? hasStripeKey : true,
+    gatewayConfigured: true,
     clientUrl: env.frontendUrl,
   };
 }
@@ -244,26 +269,49 @@ export async function processSslcommerzSuccess(params: {
   orderId?: string;
   tranId?: string;
   valId?: string;
+  checkoutSource?: string;
 }): Promise<{ validated: boolean; orderId?: string; tranId?: string }> {
   const order = await findOrderByCallback(params.orderId, params.tranId);
   const resolvedOrderId = order?._id?.toString() ?? params.orderId;
   const resolvedTranId = params.tranId || order?.paymentReference;
 
-  if (!order || !params.valId) {
+  if (!order) {
+    return { validated: false, orderId: resolvedOrderId, tranId: resolvedTranId };
+  }
+
+  if (order.paymentStatus === "paid") {
+    return { validated: true, orderId: resolvedOrderId, tranId: resolvedTranId };
+  }
+
+  if (!params.valId) {
+    await markOrderPaymentStatus(resolvedOrderId, resolvedTranId, "failed");
     return { validated: false, orderId: resolvedOrderId, tranId: resolvedTranId };
   }
 
   const { isValid } = await validateSslcommerzTransaction(params.valId);
   if (!isValid) {
-    await markOrderPaymentFailed(resolvedOrderId, resolvedTranId);
+    await markOrderPaymentStatus(resolvedOrderId, resolvedTranId, "failed");
     return { validated: false, orderId: resolvedOrderId, tranId: resolvedTranId };
   }
 
   await confirmOrderPayment(order._id!.toString(), order.buyerId, resolvedTranId);
+
+  if (params.checkoutSource === "cart") {
+    const db = await connectDB();
+    await db
+      .collection("carts")
+      .deleteMany({ userId: order.buyerId })
+      .catch(() => undefined);
+  }
+
   return { validated: true, orderId: resolvedOrderId, tranId: resolvedTranId };
 }
 
-export async function markOrderPaymentFailed(orderId?: string, tranId?: string) {
+export async function markOrderPaymentStatus(
+  orderId: string | undefined,
+  tranId: string | undefined,
+  status: "failed" | "cancelled"
+) {
   const order = await findOrderByCallback(orderId, tranId);
   if (!order || order.paymentStatus === "paid") {
     return { orderId: order?._id?.toString() ?? orderId, tranId };
@@ -274,7 +322,7 @@ export async function markOrderPaymentFailed(orderId?: string, tranId?: string) 
     { _id: order._id },
     {
       $set: {
-        paymentStatus: "failed",
+        paymentStatus: status,
         updatedAt: new Date(),
       },
     }

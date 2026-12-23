@@ -10,5 +10,5 @@ export const createOrderSchema = z.object({
     )
     .min(1, "At least one item is required"),
   currency: z.enum(["USD", "BDT"]).default("USD"),
-  paymentGateway: z.enum(["stripe", "sslcommerz", "demo"]).default("stripe"),
+  paymentGateway: z.enum(["sslcommerz"]).default("sslcommerz"),
 });

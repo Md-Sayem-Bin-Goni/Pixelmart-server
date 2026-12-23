@@ -5,6 +5,7 @@ import * as paymentController from "./payment.controller";
 const router = Router();
 
 router.post("/init", verifyAuth, paymentController.initPayment);
+router.post("/sslcommerz/init", verifyAuth, paymentController.initPayment);
 
 router.post("/sslcommerz/success", paymentController.sslcommerzSuccess);
 router.get("/sslcommerz/success", paymentController.sslcommerzSuccess);
