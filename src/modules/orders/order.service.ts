@@ -4,6 +4,7 @@ import { AppError } from "../../middlewares/errorHandler.js";
 import { ProductDoc } from "../products/product.model.js";
 import { OrderDoc, OrderItem, PaymentGateway } from "./order.model.js";
 import { toObjectId } from "../../utils/objectId.js";
+import { buildPaginationMeta, normalizePagination } from "../../utils/pagination.js";
 
 const COMMISSION_RATE = 0.1; // 10% platform commission
 
@@ -108,6 +109,35 @@ export async function getMyOrders(buyerId: string) {
     .find({ buyerId })
     .sort({ createdAt: -1 })
     .toArray();
+}
+
+export async function getMyOrdersPaginated(
+  buyerId: string,
+  pageParam?: number,
+  limitParam?: number
+) {
+  const db = await connectDB();
+  const collection = db.collection<OrderDoc>("orders");
+  const filter = { buyerId };
+  const { page, limit, skip } = normalizePagination(pageParam, limitParam, {
+    defaultLimit: 10,
+    maxLimit: 50,
+  });
+
+  const [items, total] = await Promise.all([
+    collection
+      .find(filter)
+      .sort({ createdAt: -1 })
+      .skip(skip)
+      .limit(limit)
+      .toArray(),
+    collection.countDocuments(filter),
+  ]);
+
+  return {
+    items,
+    meta: buildPaginationMeta(page, limit, total),
+  };
 }
 
 export async function getOrderById(

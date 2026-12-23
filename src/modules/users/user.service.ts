@@ -1,6 +1,7 @@
 import { ObjectId } from "mongodb";
 import { connectDB } from "../../config/db.js";
 import { AppError } from "../../middlewares/errorHandler.js";
+import { buildPaginationMeta, normalizePagination } from "../../utils/pagination.js";
 
 function buildUserQuery(userId: string) {
   if (ObjectId.isValid(userId)) {
@@ -66,8 +67,7 @@ export async function updateMyProfile(
   return result;
 }
 
-export async function getAllUsersForAdmin(query: { search?: string; role?: string }) {
-  const db = await connectDB();
+function buildAdminUsersQuery(query: { search?: string; role?: string }) {
   const filter: Record<string, unknown> = {};
 
   if (query.role && ["buyer", "seller", "admin"].includes(query.role)) {
@@ -81,20 +81,57 @@ export async function getAllUsersForAdmin(query: { search?: string; role?: strin
     ];
   }
 
+  return filter;
+}
+
+const ADMIN_USER_PROJECTION = {
+  name: 1,
+  email: 1,
+  image: 1,
+  role: 1,
+  isBlocked: 1,
+  createdAt: 1,
+};
+
+export async function getAllUsersForAdmin(query: { search?: string; role?: string }) {
+  const db = await connectDB();
+  const filter = buildAdminUsersQuery(query);
+
   return db
     .collection("user")
-    .find(filter, {
-      projection: {
-        name: 1,
-        email: 1,
-        image: 1,
-        role: 1,
-        isBlocked: 1,
-        createdAt: 1,
-      },
-    })
+    .find(filter, { projection: ADMIN_USER_PROJECTION })
     .sort({ createdAt: -1 })
     .toArray();
+}
+
+export async function getAllUsersForAdminPaginated(query: {
+  search?: string;
+  role?: string;
+  page?: number;
+  limit?: number;
+}) {
+  const db = await connectDB();
+  const collection = db.collection("user");
+  const filter = buildAdminUsersQuery(query);
+  const { page, limit, skip } = normalizePagination(query.page, query.limit, {
+    defaultLimit: 20,
+    maxLimit: 100,
+  });
+
+  const [items, total] = await Promise.all([
+    collection
+      .find(filter, { projection: ADMIN_USER_PROJECTION })
+      .sort({ createdAt: -1 })
+      .skip(skip)
+      .limit(limit)
+      .toArray(),
+    collection.countDocuments(filter),
+  ]);
+
+  return {
+    items,
+    meta: buildPaginationMeta(page, limit, total),
+  };
 }
 
 export async function changeUserRole(targetUserId: string, newRole: "buyer" | "seller" | "admin") {

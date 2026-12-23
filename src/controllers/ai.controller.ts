@@ -48,13 +48,40 @@ function extractResponseText(payload: unknown): string | undefined {
     .join("");
 }
 
+type GeminiFailureCode =
+  | "timeout"
+  | "network"
+  | "http"
+  | "invalid_json"
+  | "invalid_response";
+
+class GeminiError extends Error {
+  code: GeminiFailureCode;
+  upstreamStatus?: number;
+
+  constructor(
+    code: GeminiFailureCode,
+    message: string,
+    upstreamStatus?: number
+  ) {
+    super(message);
+    this.name = "GeminiError";
+    this.code = code;
+    this.upstreamStatus = upstreamStatus;
+  }
+}
+
 function parseRecommendationResponse(text: string): {
   recommendations: Recommendation[];
   summary: string;
 } | null {
+  const trimmed = text.trim();
+  const fenceMatch = trimmed.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
+  const jsonText = fenceMatch ? fenceMatch[1].trim() : trimmed;
+
   let parsed: unknown;
   try {
-    parsed = JSON.parse(text);
+    parsed = JSON.parse(jsonText);
   } catch {
     return null;
   }
@@ -123,47 +150,96 @@ async function getAiRecommendations(
     tags: product.tags ?? [],
     fileType: product.fileType ?? "",
   }));
-  const response = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "x-goog-api-key": apiKey,
-      },
-      signal: AbortSignal.timeout(10000),
-      body: JSON.stringify({
-        contents: [
-          {
-            role: "user",
-            parts: [
-              {
-                text: [
-                  "Recommend products from this catalog for the user's request.",
-                  `Return JSON only with this shape: {"recommendations":[{"productId":"catalog productId","reason":"brief reason"}],"summary":"brief summary"}.`,
-                  `Return at most ${limit} recommendations and only use productIds from the catalog.`,
-                  `User request: ${query}`,
-                  `Catalog: ${JSON.stringify(catalog)}`,
-                ].join("\n"),
-              },
-            ],
-          },
-        ],
-        generationConfig: { responseMimeType: "application/json" },
-      }),
-    }
-  );
+
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 15000);
+
+  let response: globalThis.Response;
+  try {
+    response = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": apiKey,
+        },
+        signal: controller.signal,
+        body: JSON.stringify({
+          contents: [
+            {
+              role: "user",
+              parts: [
+                {
+                  text: [
+                    "Recommend products from this catalog for the user's request.",
+                    `Return JSON only with this shape: {"recommendations":[{"productId":"catalog productId","reason":"brief reason"}],"summary":"brief summary"}.`,
+                    `Return at most ${limit} recommendations and only use productIds from the catalog.`,
+                    `User request: ${query}`,
+                    `Catalog: ${JSON.stringify(catalog)}`,
+                  ].join("\n"),
+                },
+              ],
+            },
+          ],
+          generationConfig: { responseMimeType: "application/json" },
+        }),
+      }
+    );
+  } catch (error) {
+    const errorMessage =
+      error instanceof Error ? error.message : "Network error";
+    const isTimeout =
+      error instanceof Error &&
+      (error.name === "TimeoutError" || error.name === "AbortError");
+    throw new GeminiError(
+      isTimeout ? "timeout" : "network",
+      isTimeout
+        ? `Gemini request timed out after 15000ms: ${errorMessage}`
+        : `Gemini request failed: ${errorMessage}`
+    );
+  } finally {
+    clearTimeout(timeoutId);
+  }
 
   if (!response.ok) {
     const errorBody = await response.text().catch(() => "");
-    throw new Error(
-      `AI provider returned HTTP ${response.status}${errorBody ? `: ${errorBody.slice(0, 300)}` : ""}`
+    throw new GeminiError(
+      "http",
+      `Gemini provider returned HTTP ${response.status}${
+        errorBody ? `: ${errorBody.slice(0, 300)}` : ""
+      }`,
+      response.status
     );
   }
 
-  const text = extractResponseText(await response.json());
-  const result = text ? parseRecommendationResponse(text) : null;
-  if (!result) throw new Error("AI provider returned an invalid recommendation response");
+  let payload: unknown;
+  try {
+    payload = await response.json();
+  } catch (error) {
+    const errorMessage =
+      error instanceof Error ? error.message : "JSON parse failed";
+    throw new GeminiError(
+      "invalid_json",
+      `Gemini provider returned a non-JSON HTTP response: ${errorMessage}`
+    );
+  }
+
+  const text = extractResponseText(payload);
+  if (!text) {
+    throw new GeminiError(
+      "invalid_response",
+      "Gemini provider response contained no candidate text"
+    );
+  }
+
+  const result = parseRecommendationResponse(text);
+  if (!result) {
+    throw new GeminiError(
+      "invalid_json",
+      "Gemini provider returned invalid JSON for recommendations"
+    );
+  }
 
   const recommendations = result.recommendations
     .filter((item) => Boolean(resolveProduct(lookup, item.productId)))
@@ -388,11 +464,16 @@ export const getRecommendations = catchAsync(async (req: Request, res: Response)
 
   const products = await queryCatalogProducts(category);
   const productLookup = buildProductLookup(products);
-  const apiKey = process.env.GEMINI_API_KEY?.trim() || process.env.AI_API_KEY?.trim();
+  const apiKey =
+    process.env.GEMINI_API_KEY?.trim() ||
+    process.env.AI_API_KEY?.trim() ||
+    "";
+  const model =
+    process.env.AI_MODEL?.trim() || "gemini-2.5-flash";
 
   let recommendations: Recommendation[];
   let summary: string;
-  let provider: "ai" | "fallback";
+  let provider: "gemini" | "fallback";
 
   if (products.length === 0) {
     recommendations = [];
@@ -408,6 +489,7 @@ export const getRecommendations = catchAsync(async (req: Request, res: Response)
     provider = "fallback";
     console.info("[AI recommendations] provider=fallback reason=missing_api_key", {
       query,
+      model,
       count: recommendations.length,
       usedClosestFallback: fallback.usedClosestFallback,
     });
@@ -419,15 +501,16 @@ export const getRecommendations = catchAsync(async (req: Request, res: Response)
         productLookup,
         limit,
         apiKey,
-        process.env.AI_MODEL?.trim() || "gemini-2.5-flash"
+        model
       );
 
       if (result.recommendations.length > 0) {
         recommendations = result.recommendations;
         summary = result.summary;
-        provider = "ai";
-        console.info("[AI recommendations] provider=ai", {
+        provider = "gemini";
+        console.info("[AI recommendations] provider=gemini", {
           query,
+          model,
           count: recommendations.length,
         });
       } else {
@@ -439,12 +522,28 @@ export const getRecommendations = catchAsync(async (req: Request, res: Response)
         provider = "fallback";
         console.info("[AI recommendations] provider=fallback reason=zero_ai_matches", {
           query,
+          model,
           count: recommendations.length,
           usedClosestFallback: fallback.usedClosestFallback,
         });
       }
     } catch (error) {
-      console.error("[AI recommendations] provider=fallback raw AI error:", error);
+      const geminiError = error instanceof GeminiError ? error : null;
+      const failureCode = geminiError?.code ?? "unexpected_error";
+      const failureMessage = (
+        error instanceof Error ? error.message : "Unknown Gemini error"
+      ).replaceAll(apiKey, "[redacted]");
+      console.error(
+        "[AI recommendations] provider=fallback reason=gemini_failure",
+        {
+          failureCode,
+          upstreamStatus: geminiError?.upstreamStatus ?? null,
+          errorMessage: failureMessage.slice(0, 500),
+          model,
+          query,
+        }
+      );
+
       const fallback = getFallbackRecommendations(query, products, limit, category);
       recommendations = fallback.recommendations;
       summary = fallback.usedClosestFallback

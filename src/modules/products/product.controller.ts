@@ -93,13 +93,18 @@ export const createProduct = catchAsync(async (req: Request, res: Response) => {
 });
 
 export const myProducts = catchAsync(async (req: Request, res: Response) => {
-  const data = await productService.getMySellerProducts(req.user!.id);
+  const result = await productService.getMySellerProductsPaginated(
+    req.user!.id,
+    req.query.page !== undefined ? Number(req.query.page) : undefined,
+    req.query.limit !== undefined ? Number(req.query.limit) : undefined
+  );
   sendResponse({
     res,
     statusCode: 200,
     success: true,
     message: "Seller products fetched",
-    data,
+    data: result.items,
+    meta: result.meta,
   });
 });
 

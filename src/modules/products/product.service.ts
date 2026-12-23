@@ -4,6 +4,7 @@ import { AppError } from "../../middlewares/errorHandler.js";
 import { ensureProductIndexes } from "./product.indexes.js";
 import { ProductDoc } from "./product.model.js";
 import { toObjectId } from "../../utils/objectId.js";
+import { buildPaginationMeta, normalizePagination } from "../../utils/pagination.js";
 
 export interface ProductQueryParams {
   search?: string;
@@ -80,9 +81,10 @@ export async function queryPublicProducts(params: ProductQueryParams) {
       break;
   }
 
-  const page = Math.max(1, params.page ?? 1);
-  const limit = Math.min(50, Math.max(1, params.limit ?? 12));
-  const skip = (page - 1) * limit;
+  const { page, limit, skip } = normalizePagination(params.page, params.limit, {
+    defaultLimit: 12,
+    maxLimit: 50,
+  });
 
   const [items, total] = await Promise.all([
     collection
@@ -96,12 +98,7 @@ export async function queryPublicProducts(params: ProductQueryParams) {
 
   return {
     items,
-    meta: {
-      total,
-      page,
-      limit,
-      totalPages: Math.ceil(total / limit) || 1,
-    },
+    meta: buildPaginationMeta(page, limit, total),
   };
 }
 
@@ -212,6 +209,35 @@ export async function getMySellerProducts(sellerId: string) {
     .find({ sellerId }, { projection: { fileStorageKey: 0 } })
     .sort({ createdAt: -1 })
     .toArray();
+}
+
+export async function getMySellerProductsPaginated(
+  sellerId: string,
+  pageParam?: number,
+  limitParam?: number
+) {
+  const db = await connectDB();
+  const collection = db.collection<ProductDoc>("products");
+  const filter = { sellerId };
+  const { page, limit, skip } = normalizePagination(pageParam, limitParam, {
+    defaultLimit: 12,
+    maxLimit: 50,
+  });
+
+  const [items, total] = await Promise.all([
+    collection
+      .find(filter, { projection: { fileStorageKey: 0 } })
+      .sort({ createdAt: -1 })
+      .skip(skip)
+      .limit(limit)
+      .toArray(),
+    collection.countDocuments(filter),
+  ]);
+
+  return {
+    items,
+    meta: buildPaginationMeta(page, limit, total),
+  };
 }
 
 export async function updateSellerProduct(

@@ -31,13 +31,18 @@ export const createOrder = catchAsync(async (req: Request, res: Response) => {
 });
 
 export const myOrders = catchAsync(async (req: Request, res: Response) => {
-  const data = await orderService.getMyOrders(req.user!.id);
+  const result = await orderService.getMyOrdersPaginated(
+    req.user!.id,
+    req.query.page !== undefined ? Number(req.query.page) : undefined,
+    req.query.limit !== undefined ? Number(req.query.limit) : undefined
+  );
   sendResponse({
     res,
     statusCode: 200,
     success: true,
     message: "Buyer orders fetched",
-    data,
+    data: result.items,
+    meta: result.meta,
   });
 });
 

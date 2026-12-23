@@ -36,13 +36,19 @@ export const getAllUsers = catchAsync(async (req: Request, res: Response) => {
   const search = typeof req.query.search === "string" ? req.query.search : undefined;
   const role = typeof req.query.role === "string" ? req.query.role : undefined;
 
-  const data = await userService.getAllUsersForAdmin({ search, role });
+  const result = await userService.getAllUsersForAdminPaginated({
+    search,
+    role,
+    page: req.query.page !== undefined ? Number(req.query.page) : undefined,
+    limit: req.query.limit !== undefined ? Number(req.query.limit) : undefined,
+  });
   sendResponse({
     res,
     statusCode: 200,
     success: true,
     message: "Users retrieved successfully",
-    data,
+    data: result.items,
+    meta: result.meta,
   });
 });
 
