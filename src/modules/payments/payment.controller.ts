@@ -1,7 +1,9 @@
 import { Request, Response } from "express";
 import { catchAsync } from "../../utils/catchAsync.js";
 import { sendResponse } from "../../utils/apiResponse.js";
+import { AppError } from "../../middlewares/errorHandler.js";
 import * as paymentService from "./payment.service.js";
+import { initializePaymentSchema } from "./payment.validation.js";
 
 function extractCallbackParams(req: Request) {
   const source = {
@@ -26,7 +28,14 @@ function extractCallbackParams(req: Request) {
 }
 
 export const initPayment = catchAsync(async (req: Request, res: Response) => {
-  const body = (req.body ?? {}) as Record<string, unknown>;
+  const parsed = initializePaymentSchema.safeParse(req.body ?? {});
+  if (!parsed.success) {
+    throw new AppError(
+      400,
+      parsed.error.issues[0]?.message || "Invalid payment initialization payload"
+    );
+  }
+  const body = parsed.data;
   const host = req.get("host");
   const requestOrigin = host ? `${req.protocol}://${host}` : undefined;
 
@@ -37,16 +46,12 @@ export const initPayment = catchAsync(async (req: Request, res: Response) => {
       email: req.user!.email || "buyer@pixelmart.local",
     },
     {
-      orderId: typeof body.orderId === "string" ? body.orderId.trim() : undefined,
-      productId:
-        typeof body.productId === "string" ? body.productId.trim() : undefined,
-      quantity:
-        typeof body.quantity === "number" ? body.quantity : undefined,
-      items: Array.isArray(body.items)
-        ? (body.items as Array<{ productId: string; quantity?: number }>)
-        : undefined,
-      currency: body.currency === "USD" || body.currency === "BDT" ? body.currency : undefined,
-      isCartCheckout: body.isCartCheckout === true,
+      orderId: body.orderId,
+      productId: body.productId,
+      quantity: body.quantity,
+      items: body.items,
+      currency: body.currency,
+      isCartCheckout: body.isCartCheckout,
       requestOrigin,
     }
   );
@@ -81,9 +86,8 @@ export const sslcommerzSuccess = catchAsync(async (req: Request, res: Response) 
 
 export const sslcommerzFail = catchAsync(async (req: Request, res: Response) => {
   const params = extractCallbackParams(req);
-  const result = await paymentService.markOrderPaymentStatus(
-    params.orderId,
-    params.tranId,
+  const result = await paymentService.processSslcommerzTerminalStatus(
+    { orderId: params.orderId, tranId: params.tranId, valId: params.valId },
     "failed"
   );
   const redirectUrl = paymentService.buildFrontendPaymentRedirect("failed", {
@@ -95,9 +99,8 @@ export const sslcommerzFail = catchAsync(async (req: Request, res: Response) => 
 
 export const sslcommerzCancel = catchAsync(async (req: Request, res: Response) => {
   const params = extractCallbackParams(req);
-  const result = await paymentService.markOrderPaymentStatus(
-    params.orderId,
-    params.tranId,
+  const result = await paymentService.processSslcommerzTerminalStatus(
+    { orderId: params.orderId, tranId: params.tranId, valId: params.valId },
     "cancelled"
   );
   const redirectUrl = paymentService.buildFrontendPaymentRedirect("cancelled", {
@@ -109,6 +112,28 @@ export const sslcommerzCancel = catchAsync(async (req: Request, res: Response) =
 
 export const sslcommerzIpn = catchAsync(async (req: Request, res: Response) => {
   const params = extractCallbackParams(req);
+  const callbackStatus = (params.status ?? "").toUpperCase();
+
+  if (callbackStatus === "FAILED" || callbackStatus === "CANCELLED" || callbackStatus === "CANCELED") {
+    const terminalStatus =
+      callbackStatus === "FAILED" ? "failed" : "cancelled";
+    const terminalResult = await paymentService.processSslcommerzTerminalStatus(
+      { orderId: params.orderId, tranId: params.tranId, valId: params.valId },
+      terminalStatus
+    );
+
+    sendResponse({
+      res,
+      statusCode: terminalResult.verified ? 200 : 400,
+      success: terminalResult.verified,
+      message: terminalResult.verified
+        ? `SSLCommerz IPN validated as ${terminalStatus}`
+        : "SSLCommerz IPN validation failed",
+      data: terminalResult,
+    });
+    return;
+  }
+
   const result = await paymentService.processSslcommerzSuccess(params);
 
   sendResponse({

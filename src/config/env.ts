@@ -20,6 +20,7 @@ export const env = {
   mongodbUri: getEnv("MONGODB_URI"),
   dbName: process.env.MONGODB_DB_NAME ?? "pixelmart",
   frontendUrl: stripTrailingSlash(process.env.FRONTEND_URL ?? "http://localhost:3000"),
+  clientUrl: process.env.CLIENT_URL?.trim() ?? "",
   betterAuthSecret: getEnv("BETTER_AUTH_SECRET"),
   betterAuthUrl: stripTrailingSlash(process.env.BETTER_AUTH_URL ?? "http://localhost:5000"),
   googleClientId: process.env.GOOGLE_CLIENT_ID?.trim() ?? "",

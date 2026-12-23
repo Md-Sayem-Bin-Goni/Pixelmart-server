@@ -2,8 +2,9 @@ import { Request, Response } from "express";
 import { catchAsync } from "../../utils/catchAsync.js";
 import { sendResponse } from "../../utils/apiResponse.js";
 import { AppError } from "../../middlewares/errorHandler.js";
-import { createOrderSchema } from "./order.validation.js";
+import { createOrderSchema, confirmPaymentSchema } from "./order.validation.js";
 import * as orderService from "./order.service.js";
+import * as paymentService from "../payments/payment.service.js";
 import { sendAssetDownload, wantsJsonDownload } from "../../utils/fileDownload.js";
 
 export const createOrder = catchAsync(async (req: Request, res: Response) => {
@@ -110,16 +111,34 @@ export const downloadOrderItem = catchAsync(async (req: Request, res: Response) 
 });
 
 export const confirmPayment = catchAsync(async (req: Request, res: Response) => {
-  const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
-  const reference =
-    typeof req.body?.paymentReference === "string" ? req.body.paymentReference : undefined;
+  const parsed = confirmPaymentSchema.safeParse(req.body ?? {});
+  if (!parsed.success) {
+    throw new AppError(
+      400,
+      parsed.error.issues[0]?.message ||
+        "val_id is required to verify payment with SSLCommerz"
+    );
+  }
 
-  const data = await orderService.confirmOrderPayment(id, req.user!.id, reference);
+  const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+  const valId = parsed.data.val_id ?? parsed.data.valId;
+  const tranId =
+    parsed.data.tran_id ??
+    parsed.data.tranId ??
+    parsed.data.paymentReference;
+
+  const data = await paymentService.verifyAndConfirmOrderPayment(
+    id,
+    req.user!.id,
+    { valId, tranId }
+  );
   sendResponse({
     res,
     statusCode: 200,
     success: true,
-    message: "Payment confirmed and order marked as paid",
+    message: data.alreadyPaid
+      ? "Order payment was already confirmed"
+      : "Payment verified with SSLCommerz and order marked as paid",
     data,
   });
 });

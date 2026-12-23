@@ -298,23 +298,28 @@ export async function confirmOrderPayment(
   const productsCol = db.collection<ProductDoc>("products");
   const docId = toObjectId(orderId, "Order ID");
 
-  const order = await ordersCol.findOne({ _id: docId });
-  if (!order) throw new AppError(404, "Order not found");
-  if (order.buyerId !== buyerId) {
+  const existing = await ordersCol.findOne({ _id: docId });
+  if (!existing) throw new AppError(404, "Order not found");
+  if (existing.buyerId !== buyerId) {
     throw new AppError(403, "Forbidden: You can only confirm your own order");
   }
 
-  if (order.paymentStatus === "paid") {
-    return order;
+  if (existing.paymentStatus === "paid") {
+    return existing;
   }
 
   const now = new Date();
+  // Atomic transition guard: concurrent IPN/callback retries can only mark an
+  // unpaid order paid once, so product sales stats are incremented once.
   const updatedOrder = await ordersCol.findOneAndUpdate(
-    { _id: docId },
+    { _id: docId, buyerId, paymentStatus: { $ne: "paid" } },
     {
       $set: {
         paymentStatus: "paid",
-        paymentReference: paymentReference?.trim() || `TXN-${Date.now()}`,
+        paymentReference:
+          paymentReference?.trim() ||
+          existing.paymentReference ||
+          `TXN-${now.getTime()}`,
         paidAt: now,
         updatedAt: now,
       },
@@ -322,8 +327,18 @@ export async function confirmOrderPayment(
     { returnDocument: "after" }
   );
 
-  // Increment totalSales on each purchased product
-  for (const item of order.items) {
+  if (!updatedOrder) {
+    const current = await ordersCol.findOne({ _id: docId });
+    if (!current) throw new AppError(404, "Order not found");
+    if (current.buyerId !== buyerId) {
+      throw new AppError(403, "Forbidden: You can only confirm your own order");
+    }
+    return current;
+  }
+
+  // Increment totalSales on each purchased product only after the single
+  // successful pending -> paid transition.
+  for (const item of updatedOrder.items) {
     if (ObjectId.isValid(item.productId)) {
       await productsCol.updateOne(
         { _id: new ObjectId(item.productId) },

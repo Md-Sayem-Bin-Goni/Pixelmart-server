@@ -21,18 +21,24 @@ export function notFoundHandler(req: Request, res: Response) {
 }
 
 export function errorHandler(
-  err: Error & { statusCode?: number; code?: string },
+  err: Error & { statusCode?: number; status?: number; code?: string },
   _req: Request,
   res: Response,
   _next: NextFunction
 ) {
-  const statusCode = err.statusCode ?? 500;
-  const message = err.message || "Internal Server Error";
+  const statusCode = err.statusCode ?? err.status ?? 500;
+  const isProd = env.nodeEnv === "production";
+  const message =
+    isProd && statusCode >= 500
+      ? "Internal Server Error"
+      : err.message || "Internal Server Error";
 
   return res.status(statusCode).json({
     success: false,
     message,
-    ...(err.code ? { code: err.code } : {}),
-    ...(env.nodeEnv === "development" ? { stack: err.stack } : {}),
+    ...(err.code && statusCode < 500 ? { code: err.code } : {}),
+    ...(env.nodeEnv === "development" && err.stack
+      ? { stack: err.stack }
+      : {}),
   });
 }

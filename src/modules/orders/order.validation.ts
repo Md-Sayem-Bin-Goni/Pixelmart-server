@@ -12,3 +12,16 @@ export const createOrderSchema = z.object({
   currency: z.enum(["USD", "BDT"]).default("USD"),
   paymentGateway: z.enum(["sslcommerz"]).default("sslcommerz"),
 });
+
+export const confirmPaymentSchema = z
+  .object({
+    val_id: z.string().trim().min(1).optional(),
+    valId: z.string().trim().min(1).optional(),
+    tran_id: z.string().trim().min(1).optional(),
+    tranId: z.string().trim().min(1).optional(),
+    paymentReference: z.string().trim().min(1).optional(),
+  })
+  .refine((data) => Boolean(data.val_id || data.valId), {
+    message: "val_id is required to verify payment with SSLCommerz",
+    path: ["val_id"],
+  });

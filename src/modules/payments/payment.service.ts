@@ -217,38 +217,43 @@ export async function initializePayment(
 async function findOrderByCallback(orderId?: string, tranId?: string) {
   const db = await connectDB();
   const ordersCol = db.collection<OrderDoc>("orders");
+  const cleanTranId = tranId?.trim();
 
-  if (orderId && ObjectId.isValid(orderId)) {
-    const byId = await ordersCol.findOne({ _id: new ObjectId(orderId) });
-    if (byId) return byId;
+  if (cleanTranId) {
+    const byTran = await ordersCol.findOne({ paymentReference: cleanTranId });
+    if (!byTran) return null;
+    if (
+      orderId &&
+      ObjectId.isValid(orderId) &&
+      byTran._id?.toString() !== orderId
+    ) {
+      return null;
+    }
+    return byTran;
   }
 
-  if (tranId) {
-    return ordersCol.findOne({ paymentReference: tranId });
+  if (orderId && ObjectId.isValid(orderId)) {
+    return ordersCol.findOne({ _id: new ObjectId(orderId) });
   }
 
   return null;
 }
 
-export async function validateSslcommerzTransaction(valId: string) {
-  const ssl = getSslcommerzConfig();
-  if (!ssl.storeId || !ssl.storePassword) {
+async function requestSslcommerzValidation(url: string) {
+  let response: globalThis.Response;
+  try {
+    response = await fetch(url, {
+      method: "GET",
+      signal: AbortSignal.timeout(15000),
+    });
+  } catch (error) {
     throw new AppError(
-      400,
-      "SSLCommerz credentials are missing; cannot validate transaction."
+      502,
+      `Failed to connect to SSLCommerz validation API: ${
+        error instanceof Error ? error.message : "Network error"
+      }`
     );
   }
-
-  const validationUrl = new URL(`${ssl.baseUrl}/validator/api/validationserverAPI.php`);
-  validationUrl.searchParams.set("val_id", valId);
-  validationUrl.searchParams.set("store_id", ssl.storeId);
-  validationUrl.searchParams.set("store_passwd", ssl.storePassword);
-  validationUrl.searchParams.set("format", "json");
-
-  const response = await fetch(validationUrl.toString(), {
-    method: "GET",
-    signal: AbortSignal.timeout(15000),
-  });
 
   if (!response.ok) {
     throw new AppError(
@@ -257,12 +262,187 @@ export async function validateSslcommerzTransaction(valId: string) {
     );
   }
 
-  const data = (await response.json().catch(() => null)) as
+  const raw = await response.json().catch(() => null);
+  const data = (Array.isArray(raw) ? raw[0] : raw) as
     | SslcommerzValidationResponse
     | null;
-
   const isValid = data?.status === "VALID" || data?.status === "VALIDATED";
   return { isValid, data };
+}
+
+function getSslcommerzCredentials() {
+  const ssl = getSslcommerzConfig();
+  if (!ssl.storeId || !ssl.storePassword) {
+    throw new AppError(
+      400,
+      "SSLCommerz credentials are missing; cannot validate transaction."
+    );
+  }
+  return ssl;
+}
+
+export async function validateSslcommerzTransaction(valId: string) {
+  const ssl = getSslcommerzCredentials();
+  const cleanValId = valId.trim();
+  if (!cleanValId) {
+    throw new AppError(400, "val_id is required to validate transaction.");
+  }
+
+  const validationUrl = new URL(
+    `${ssl.baseUrl}/validator/api/validationserverAPI.php`
+  );
+  validationUrl.searchParams.set("val_id", cleanValId);
+  validationUrl.searchParams.set("store_id", ssl.storeId);
+  validationUrl.searchParams.set("store_passwd", ssl.storePassword);
+  validationUrl.searchParams.set("format", "json");
+
+  return requestSslcommerzValidation(validationUrl.toString());
+}
+
+export async function validateSslcommerzTransactionByTranId(tranId: string) {
+  const ssl = getSslcommerzCredentials();
+  const cleanTranId = tranId.trim();
+  if (!cleanTranId) {
+    throw new AppError(400, "tran_id is required to validate transaction.");
+  }
+
+  const validationUrl = new URL(
+    `${ssl.baseUrl}/validator/api/merchantTransIDvalidationAPI.php`
+  );
+  validationUrl.searchParams.set("tran_id", cleanTranId);
+  validationUrl.searchParams.set("store_id", ssl.storeId);
+  validationUrl.searchParams.set("store_passwd", ssl.storePassword);
+  validationUrl.searchParams.set("format", "json");
+
+  return requestSslcommerzValidation(validationUrl.toString());
+}
+
+function transactionMatchesOrder(
+  order: OrderDoc,
+  data: SslcommerzValidationResponse | null,
+  expectedTranId?: string
+):
+  | { ok: true }
+  | {
+      ok: false;
+      reason:
+        | "missing_validation_data"
+        | "tran_id_mismatch"
+        | "amount_mismatch"
+        | "currency_mismatch";
+    } {
+  if (!data) return { ok: false, reason: "missing_validation_data" };
+
+  const validatedTranId =
+    typeof data.tran_id === "string" ? data.tran_id.trim() : "";
+  const orderTranId = (order.paymentReference ?? "").trim();
+  const requestedTranId = expectedTranId?.trim() || "";
+
+  if (
+    !validatedTranId ||
+    !orderTranId ||
+    validatedTranId !== orderTranId ||
+    (requestedTranId && validatedTranId !== requestedTranId)
+  ) {
+    return { ok: false, reason: "tran_id_mismatch" };
+  }
+
+  const validatedAmount = Number(data.amount);
+  const orderAmount = Number(order.subtotal);
+  if (
+    !Number.isFinite(validatedAmount) ||
+    !Number.isFinite(orderAmount) ||
+    Math.abs(validatedAmount - orderAmount) > 0.005
+  ) {
+    return { ok: false, reason: "amount_mismatch" };
+  }
+
+  const validatedCurrency =
+    typeof data.currency === "string" ? data.currency.trim().toUpperCase() : "";
+  const orderCurrency = (order.currency ?? "").trim().toUpperCase();
+  if (!validatedCurrency || validatedCurrency !== orderCurrency) {
+    return { ok: false, reason: "currency_mismatch" };
+  }
+
+  return { ok: true };
+}
+
+export async function verifyAndConfirmOrderPayment(
+  orderId: string,
+  buyerId: string,
+  input: { valId?: string; tranId?: string }
+) {
+  if (!ObjectId.isValid(orderId)) {
+    throw new AppError(400, "Invalid Order ID");
+  }
+
+  const db = await connectDB();
+  const order = await db
+    .collection<OrderDoc>("orders")
+    .findOne({ _id: new ObjectId(orderId) });
+
+  if (!order) throw new AppError(404, "Order not found");
+  if (order.buyerId !== buyerId) {
+    throw new AppError(403, "Forbidden: You can only confirm your own order");
+  }
+
+  if (order.paymentStatus === "paid") {
+    return {
+      validated: true,
+      alreadyPaid: true,
+      order,
+      transactionStatus: "VALID",
+    };
+  }
+
+  const valId = input.valId?.trim();
+  const tranId = input.tranId?.trim();
+  if (!valId) {
+    throw new AppError(
+      400,
+      "val_id is required to verify payment with SSLCommerz",
+      "PAYMENT_VAL_ID_REQUIRED"
+    );
+  }
+
+  if (tranId && order.paymentReference && tranId !== order.paymentReference) {
+    throw new AppError(
+      400,
+      "Payment verification failed: tran_id does not match this order",
+      "PAYMENT_VERIFICATION_MISMATCH"
+    );
+  }
+
+  const { isValid, data } = await validateSslcommerzTransaction(valId);
+  if (!isValid || !data) {
+    throw new AppError(
+      400,
+      "Payment could not be verified with SSLCommerz",
+      "PAYMENT_VALIDATION_FAILED"
+    );
+  }
+
+  const match = transactionMatchesOrder(order, data, tranId);
+  if (!match.ok) {
+    throw new AppError(
+      400,
+      `Payment verification mismatch: ${match.reason}`,
+      "PAYMENT_VERIFICATION_MISMATCH"
+    );
+  }
+
+  const updatedOrder = await confirmOrderPayment(
+    orderId,
+    buyerId,
+    data.tran_id?.trim() || tranId || order.paymentReference
+  );
+
+  return {
+    validated: true,
+    alreadyPaid: false,
+    order: updatedOrder,
+    transactionStatus: data.status,
+  };
 }
 
 export async function processSslcommerzSuccess(params: {
@@ -279,22 +459,60 @@ export async function processSslcommerzSuccess(params: {
     return { validated: false, orderId: resolvedOrderId, tranId: resolvedTranId };
   }
 
+  // Idempotent: refreshing success or duplicate IPN must not re-process stats.
   if (order.paymentStatus === "paid") {
     return { validated: true, orderId: resolvedOrderId, tranId: resolvedTranId };
   }
 
-  if (!params.valId) {
-    await markOrderPaymentStatus(resolvedOrderId, resolvedTranId, "failed");
+  const valId = params.valId?.trim();
+  if (!valId) {
+    console.warn("[SSLCommerz] success callback missing val_id; leaving order unchanged", {
+      orderId: resolvedOrderId,
+      tranId: resolvedTranId,
+    });
     return { validated: false, orderId: resolvedOrderId, tranId: resolvedTranId };
   }
 
-  const { isValid } = await validateSslcommerzTransaction(params.valId);
-  if (!isValid) {
-    await markOrderPaymentStatus(resolvedOrderId, resolvedTranId, "failed");
+  let validation: { isValid: boolean; data: SslcommerzValidationResponse | null };
+  try {
+    validation = await validateSslcommerzTransaction(valId);
+  } catch (error) {
+    console.error("[SSLCommerz] validation API request failed:", {
+      orderId: resolvedOrderId,
+      tranId: resolvedTranId,
+      message: error instanceof Error ? error.message : "Unknown error",
+    });
     return { validated: false, orderId: resolvedOrderId, tranId: resolvedTranId };
   }
 
-  await confirmOrderPayment(order._id!.toString(), order.buyerId, resolvedTranId);
+  if (!validation.isValid || !validation.data) {
+    console.warn("[SSLCommerz] transaction was not VALID; leaving order unchanged", {
+      orderId: resolvedOrderId,
+      tranId: resolvedTranId,
+      status: validation.data?.status ?? null,
+    });
+    return { validated: false, orderId: resolvedOrderId, tranId: resolvedTranId };
+  }
+
+  const match = transactionMatchesOrder(
+    order,
+    validation.data,
+    params.tranId
+  );
+  if (!match.ok) {
+    console.error("[SSLCommerz] validation mismatch; refusing to mark paid", {
+      orderId: resolvedOrderId,
+      tranId: resolvedTranId,
+      reason: match.reason,
+    });
+    return { validated: false, orderId: resolvedOrderId, tranId: resolvedTranId };
+  }
+
+  await confirmOrderPayment(
+    order._id!.toString(),
+    order.buyerId,
+    validation.data.tran_id?.trim() || resolvedTranId
+  );
 
   if (params.checkoutSource === "cart") {
     const db = await connectDB();
@@ -307,26 +525,129 @@ export async function processSslcommerzSuccess(params: {
   return { validated: true, orderId: resolvedOrderId, tranId: resolvedTranId };
 }
 
-export async function markOrderPaymentStatus(
-  orderId: string | undefined,
-  tranId: string | undefined,
-  status: "failed" | "cancelled"
+export async function processSslcommerzTerminalStatus(
+  params: { orderId?: string; tranId?: string; valId?: string },
+  requestedStatus: "failed" | "cancelled"
 ) {
-  const order = await findOrderByCallback(orderId, tranId);
+  const order = await findOrderByCallback(params.orderId, params.tranId);
+  const resolvedOrderId = order?._id?.toString() ?? params.orderId;
+  const resolvedTranId = params.tranId || order?.paymentReference;
+
   if (!order || order.paymentStatus === "paid") {
-    return { orderId: order?._id?.toString() ?? orderId, tranId };
+    return {
+      orderId: resolvedOrderId,
+      tranId: resolvedTranId,
+      updated: false,
+      verified: false,
+    };
+  }
+
+  let validation: { isValid: boolean; data: SslcommerzValidationResponse | null };
+  try {
+    const valId = params.valId?.trim();
+    const tranId = (resolvedTranId ?? "").trim();
+    if (valId) {
+      validation = await validateSslcommerzTransaction(valId);
+    } else if (tranId) {
+      validation = await validateSslcommerzTransactionByTranId(tranId);
+    } else {
+      return {
+        orderId: resolvedOrderId,
+        tranId: resolvedTranId,
+        updated: false,
+        verified: false,
+      };
+    }
+  } catch (error) {
+    console.error("[SSLCommerz] terminal-status validation failed:", {
+      orderId: resolvedOrderId,
+      tranId: resolvedTranId,
+      message: error instanceof Error ? error.message : "Unknown error",
+    });
+    return {
+      orderId: resolvedOrderId,
+      tranId: resolvedTranId,
+      updated: false,
+      verified: false,
+    };
+  }
+
+  if (validation.isValid) {
+    // The gateway says this transaction is actually valid; never mark it failed.
+    return {
+      orderId: resolvedOrderId,
+      tranId: resolvedTranId,
+      updated: false,
+      verified: true,
+    };
+  }
+
+  const match = transactionMatchesOrder(
+    order,
+    validation.data,
+    params.tranId
+  );
+  if (!match.ok) {
+    console.warn("[SSLCommerz] terminal callback validation mismatch", {
+      orderId: resolvedOrderId,
+      tranId: resolvedTranId,
+      reason: match.reason,
+    });
+    return {
+      orderId: resolvedOrderId,
+      tranId: resolvedTranId,
+      updated: false,
+      verified: false,
+    };
+  }
+
+  const gatewayStatus = (validation.data?.status ?? "").trim().toUpperCase();
+  let nextStatus: "failed" | "cancelled" | null = null;
+  if (["FAILED", "FAIL"].includes(gatewayStatus)) {
+    nextStatus = "failed";
+  } else if (["CANCELLED", "CANCELED"].includes(gatewayStatus)) {
+    nextStatus = "cancelled";
+  } else if (["INVALID", "EXPIRED"].includes(gatewayStatus)) {
+    nextStatus = requestedStatus;
+  }
+
+  if (!nextStatus) {
+    return {
+      orderId: resolvedOrderId,
+      tranId: resolvedTranId,
+      updated: false,
+      verified: false,
+    };
   }
 
   const db = await connectDB();
-  await db.collection<OrderDoc>("orders").updateOne(
-    { _id: order._id },
+  const result = await db.collection<OrderDoc>("orders").updateOne(
+    { _id: order._id, paymentStatus: { $ne: "paid" } },
     {
       $set: {
-        paymentStatus: status,
+        paymentStatus: nextStatus,
         updatedAt: new Date(),
       },
     }
   );
 
-  return { orderId: order._id!.toString(), tranId: tranId || order.paymentReference };
+  return {
+    orderId: order._id!.toString(),
+    tranId: resolvedTranId || order.paymentReference,
+    updated: result.modifiedCount > 0,
+    verified: true,
+  };
+}
+
+export async function markOrderPaymentStatus(
+  orderId: string | undefined,
+  tranId: string | undefined,
+  status: "failed" | "cancelled",
+  valId?: string
+) {
+  const result = await processSslcommerzTerminalStatus(
+    { orderId, tranId, valId },
+    status
+  );
+  return { orderId: result.orderId, tranId: result.tranId };
 }

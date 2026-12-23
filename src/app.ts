@@ -25,10 +25,14 @@ const app = express();
 app.set("trust proxy", 1);
 
 const PRODUCTION_CLIENT_URL = "https://pixelmart-client-sandy.vercel.app";
+const envOrigins = [env.clientUrl, env.frontendUrl]
+  .flatMap((value) => value.split(","))
+  .map((origin) => origin.trim().replace(/\/+$/, ""))
+  .filter(Boolean);
 const allowedOrigins = Array.from(
   new Set(
     [
-      env.frontendUrl,
+      ...envOrigins,
       PRODUCTION_CLIENT_URL,
       env.nodeEnv === "production" ? undefined : "http://localhost:3000",
     ].filter((origin): origin is string => Boolean(origin))
