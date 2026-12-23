@@ -7,12 +7,15 @@ const client = new MongoClient(env.mongodbUri);
 const db = client.db(env.dbName);
 
 const isProd = env.nodeEnv === "production";
+const trustedOrigins = Array.from(
+  new Set([env.frontendUrl, "http://localhost:3000"].filter(Boolean))
+);
 
 export const auth = betterAuth({
   database: mongodbAdapter(db),
   secret: env.betterAuthSecret,
   baseURL: env.betterAuthUrl,
-  trustedOrigins: [env.frontendUrl, "http://localhost:3000"],
+  trustedOrigins,
   emailAndPassword: {
     enabled: true,
     requireEmailVerification: false,

@@ -19,10 +19,18 @@ import { aiRoutes } from "./routes/ai.routes";
 
 const app = express();
 
+if (env.nodeEnv === "production") {
+  app.set("trust proxy", 1);
+}
+
+const allowedOrigins = Array.from(
+  new Set([env.frontendUrl, "http://localhost:3000"].filter(Boolean))
+);
+
 // 1. CORS (সবসময় সবার আগে)
 app.use(
   cors({
-    origin: [env.frontendUrl, "http://localhost:3000"],
+    origin: allowedOrigins,
     allowedHeaders: ["Content-Type", "Authorization"],
     credentials: true,
   })
@@ -75,9 +83,6 @@ app.use("/api/reviews", reviewRoutes);
 app.use("/api/analytics", analyticsRoutes);
 app.use("/api/ai", aiRoutes);
 
-
-app.use(notFoundHandler);
-app.use(errorHandler);
 
 // 404 & Global Error Handlers
 app.use(notFoundHandler);
