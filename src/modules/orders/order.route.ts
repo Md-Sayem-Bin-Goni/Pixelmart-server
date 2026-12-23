@@ -1,11 +1,11 @@
 import { Router } from "express";
 import { verifyAuth } from "../../middlewares/verifyAuth.js";
-import { verifySeller } from "../../middlewares/requireRole.js";
+import { verifyBuyerPurchase, verifySeller } from "../../middlewares/requireRole.js";
 import * as orderController from "./order.controller.js";
 
 const router = Router();
 
-router.post("/", verifyAuth, orderController.createOrder);
+router.post("/", verifyAuth, verifyBuyerPurchase, orderController.createOrder);
 router.get("/mine", verifyAuth, orderController.myOrders);
 router.get("/seller/sales", verifyAuth, verifySeller, orderController.sellerSales);
 router.get("/:id/download", verifyAuth, orderController.downloadOrderItem);
