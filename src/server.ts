@@ -1,7 +1,11 @@
-import app from "./app";
-import { connectDB } from "./config/db";
-import { env } from "./config/env";
-import { ensureAllIndexes } from "./config/indexes";
+import { pathToFileURL } from "url";
+import app from "./app.js";
+import { connectDB } from "./config/db.js";
+import { env } from "./config/env.js";
+import { ensureAllIndexes } from "./config/indexes.js";
+
+export { app };
+export default app;
 
 async function startServer() {
   try {
@@ -18,4 +22,11 @@ async function startServer() {
   }
 }
 
-startServer();
+const entryPath = process.argv[1];
+const isDirectRun =
+  typeof entryPath === "string" &&
+  import.meta.url === pathToFileURL(entryPath).href;
+
+if (isDirectRun) {
+  void startServer();
+}

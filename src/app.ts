@@ -1,21 +1,21 @@
 import express from "express";
 import cors from "cors";
 import { toNodeHandler } from "better-auth/node";
-import { auth } from "./config/auth";
-import { env } from "./config/env";
-import { errorHandler } from "./middlewares/errorHandler";
-import { sendResponse } from "./utils/apiResponse";
-import { userRoutes } from "./modules/users/user.route";
-import { sellerAppRoutes } from "./modules/sellerApplications/sellerApp.route";
-import { productRoutes } from "./modules/products/product.route";
-import { orderRoutes } from "./modules/orders/order.route";
-import { paymentRoutes } from "./modules/payments/payment.route";
-import { reviewRoutes } from "./modules/reviews/review.route";
-import { analyticsRoutes } from "./modules/analytics/analytics.route";
-import { connectDB } from "./config/db";
-import { requestLogger } from "./middlewares/requestLogger";
-import { notFoundHandler } from "./middlewares/notFound";
-import { aiRoutes } from "./routes/ai.routes";
+import { auth } from "./config/auth.js";
+import { env } from "./config/env.js";
+import { errorHandler } from "./middlewares/errorHandler.js";
+import { sendResponse } from "./utils/apiResponse.js";
+import { userRoutes } from "./modules/users/user.route.js";
+import { sellerAppRoutes } from "./modules/sellerApplications/sellerApp.route.js";
+import { productRoutes } from "./modules/products/product.route.js";
+import { orderRoutes } from "./modules/orders/order.route.js";
+import { paymentRoutes } from "./modules/payments/payment.route.js";
+import { reviewRoutes } from "./modules/reviews/review.route.js";
+import { analyticsRoutes } from "./modules/analytics/analytics.route.js";
+import { connectDB } from "./config/db.js";
+import { requestLogger } from "./middlewares/requestLogger.js";
+import { notFoundHandler } from "./middlewares/notFound.js";
+import { aiRoutes } from "./routes/ai.routes.js";
 
 const app = express();
 

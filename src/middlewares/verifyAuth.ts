@@ -1,8 +1,8 @@
 import { NextFunction, Request, Response } from "express";
 import { fromNodeHeaders } from "better-auth/node";
-import { auth } from "../config/auth";
-import { AppError } from "./errorHandler";
-import { UserRole } from "../types/express";
+import { auth } from "../config/auth.js";
+import { AppError } from "./errorHandler.js";
+import { UserRole } from "../types/express.js";
 
 export async function verifyAuth(
   req: Request,

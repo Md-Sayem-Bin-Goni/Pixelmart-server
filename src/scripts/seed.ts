@@ -1,7 +1,7 @@
 import "dotenv/config";
-import { connectDB } from "../config/db";
-import { ensureAllIndexes } from "../config/indexes";
-import { ProductDoc } from "../modules/products/product.model";
+import { connectDB } from "../config/db.js";
+import { ensureAllIndexes } from "../config/indexes.js";
+import { ProductDoc } from "../modules/products/product.model.js";
 
 const SEED_PRODUCTS: Array<Omit<ProductDoc, "_id" | "createdAt" | "updatedAt">> = [
   {

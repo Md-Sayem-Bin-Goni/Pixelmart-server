@@ -1,6 +1,6 @@
 import { NextFunction, Request, Response } from "express";
-import { AppError } from "./errorHandler";
-import { UserRole } from "../types/express";
+import { AppError } from "./errorHandler.js";
+import { UserRole } from "../types/express.js";
 
 export function requireRole(...allowedRoles: UserRole[]) {
   return (req: Request, _res: Response, next: NextFunction) => {

@@ -1,7 +1,7 @@
 import { Router } from "express";
-import { verifyAuth } from "../../middlewares/verifyAuth";
-import { verifyAdmin } from "../../middlewares/requireRole";
-import * as userController from "./user.controller";
+import { verifyAuth } from "../../middlewares/verifyAuth.js";
+import { verifyAdmin } from "../../middlewares/requireRole.js";
+import * as userController from "./user.controller.js";
 
 const router = Router();
 

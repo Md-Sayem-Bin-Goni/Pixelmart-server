@@ -1,9 +1,9 @@
 import { Request, Response } from "express";
-import { catchAsync } from "../../utils/catchAsync";
-import { sendResponse } from "../../utils/apiResponse";
-import { AppError } from "../../middlewares/errorHandler";
-import { createReviewSchema } from "./review.validation";
-import * as reviewService from "./review.service";
+import { catchAsync } from "../../utils/catchAsync.js";
+import { sendResponse } from "../../utils/apiResponse.js";
+import { AppError } from "../../middlewares/errorHandler.js";
+import { createReviewSchema } from "./review.validation.js";
+import * as reviewService from "./review.service.js";
 
 export const getReviews = catchAsync(async (req: Request, res: Response) => {
   const productId = Array.isArray(req.params.productId)

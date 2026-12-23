@@ -1,5 +1,5 @@
-import { connectDB } from "../../config/db";
-import { OrderDoc } from "../orders/order.model";
+import { connectDB } from "../../config/db.js";
+import { OrderDoc } from "../orders/order.model.js";
 
 export async function getAdminAnalyticsSummary() {
   const db = await connectDB();

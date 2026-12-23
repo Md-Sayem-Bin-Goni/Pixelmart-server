@@ -1,9 +1,9 @@
 import { Request, Response } from "express";
-import { catchAsync } from "../../utils/catchAsync";
-import { sendResponse } from "../../utils/apiResponse";
-import { AppError } from "../../middlewares/errorHandler";
-import {changeRoleSchema,toggleBlockSchema,updateProfileSchema,} from "./user.validation";
-import * as userService from "./user.service";
+import { catchAsync } from "../../utils/catchAsync.js";
+import { sendResponse } from "../../utils/apiResponse.js";
+import { AppError } from "../../middlewares/errorHandler.js";
+import {changeRoleSchema,toggleBlockSchema,updateProfileSchema,} from "./user.validation.js";
+import * as userService from "./user.service.js";
 
 export const getMe = catchAsync(async (req: Request, res: Response) => {
   const data = await userService.getMyProfile(req.user!.id);

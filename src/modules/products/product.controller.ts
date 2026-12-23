@@ -1,10 +1,10 @@
 import { Request, Response } from "express";
-import { catchAsync } from "../../utils/catchAsync";
-import { sendResponse } from "../../utils/apiResponse";
-import { AppError } from "../../middlewares/errorHandler";
-import { createProductSchema, rejectProductSchema, updateProductSchema } from "./product.validation";
-import * as productService from "./product.service";
-import { sendAssetDownload, wantsJsonDownload } from "../../utils/fileDownload";
+import { catchAsync } from "../../utils/catchAsync.js";
+import { sendResponse } from "../../utils/apiResponse.js";
+import { AppError } from "../../middlewares/errorHandler.js";
+import { createProductSchema, rejectProductSchema, updateProductSchema } from "./product.validation.js";
+import * as productService from "./product.service.js";
+import { sendAssetDownload, wantsJsonDownload } from "../../utils/fileDownload.js";
 
 export const listProducts = catchAsync(async (req: Request, res: Response) => {
   const sortRaw = typeof req.query.sort === "string" ? req.query.sort : undefined;

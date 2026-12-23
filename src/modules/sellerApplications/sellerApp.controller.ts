@@ -1,9 +1,9 @@
 import { Request, Response } from "express";
-import { catchAsync } from "../../utils/catchAsync";
-import { sendResponse } from "../../utils/apiResponse";
-import { AppError } from "../../middlewares/errorHandler";
-import { createSellerAppSchema, reviewSellerAppSchema } from "./sellerApp.validation";
-import * as sellerAppService from "./sellerApp.service";
+import { catchAsync } from "../../utils/catchAsync.js";
+import { sendResponse } from "../../utils/apiResponse.js";
+import { AppError } from "../../middlewares/errorHandler.js";
+import { createSellerAppSchema, reviewSellerAppSchema } from "./sellerApp.validation.js";
+import * as sellerAppService from "./sellerApp.service.js";
 
 export const applyForSeller = catchAsync(async (req: Request, res: Response) => {
   const parsed = createSellerAppSchema.safeParse(req.body);

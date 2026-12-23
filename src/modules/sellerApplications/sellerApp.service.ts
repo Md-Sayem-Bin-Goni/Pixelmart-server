@@ -1,7 +1,7 @@
 import { ObjectId } from "mongodb";
-import { connectDB } from "../../config/db";
-import { AppError } from "../../middlewares/errorHandler";
-import { toObjectId } from "../../utils/objectId";
+import { connectDB } from "../../config/db.js";
+import { AppError } from "../../middlewares/errorHandler.js";
+import { toObjectId } from "../../utils/objectId.js";
 
 export interface SellerApplicationDoc {
   _id?: ObjectId;

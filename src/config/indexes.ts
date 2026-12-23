@@ -1,5 +1,5 @@
-import { connectDB } from "./db";
-import { ensureProductIndexes } from "../modules/products/product.indexes";
+import { connectDB } from "./db.js";
+import { ensureProductIndexes } from "../modules/products/product.indexes.js";
 
 let initialized = false;
 

@@ -1,7 +1,7 @@
 import { Request, Response } from "express";
-import { catchAsync } from "../../utils/catchAsync";
-import { sendResponse } from "../../utils/apiResponse";
-import * as analyticsService from "./analytics.service";
+import { catchAsync } from "../../utils/catchAsync.js";
+import { sendResponse } from "../../utils/apiResponse.js";
+import * as analyticsService from "./analytics.service.js";
 
 export const adminSummary = catchAsync(async (_req: Request, res: Response) => {
   const data = await analyticsService.getAdminAnalyticsSummary();

@@ -1,10 +1,10 @@
 import { Request, Response } from "express";
-import { catchAsync } from "../../utils/catchAsync";
-import { sendResponse } from "../../utils/apiResponse";
-import { AppError } from "../../middlewares/errorHandler";
-import { createOrderSchema } from "./order.validation";
-import * as orderService from "./order.service";
-import { sendAssetDownload, wantsJsonDownload } from "../../utils/fileDownload";
+import { catchAsync } from "../../utils/catchAsync.js";
+import { sendResponse } from "../../utils/apiResponse.js";
+import { AppError } from "../../middlewares/errorHandler.js";
+import { createOrderSchema } from "./order.validation.js";
+import * as orderService from "./order.service.js";
+import { sendAssetDownload, wantsJsonDownload } from "../../utils/fileDownload.js";
 
 export const createOrder = catchAsync(async (req: Request, res: Response) => {
   const parsed = createOrderSchema.safeParse(req.body);

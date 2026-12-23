@@ -1,9 +1,9 @@
 import { ObjectId } from "mongodb";
-import { connectDB } from "../../config/db";
-import { AppError } from "../../middlewares/errorHandler";
-import { ensureProductIndexes } from "./product.indexes";
-import { ProductDoc } from "./product.model";
-import { toObjectId } from "../../utils/objectId";
+import { connectDB } from "../../config/db.js";
+import { AppError } from "../../middlewares/errorHandler.js";
+import { ensureProductIndexes } from "./product.indexes.js";
+import { ProductDoc } from "./product.model.js";
+import { toObjectId } from "../../utils/objectId.js";
 
 export interface ProductQueryParams {
   search?: string;

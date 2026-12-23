@@ -1,8 +1,8 @@
 import { ObjectId } from "mongodb";
-import { connectDB } from "../../config/db";
-import { AppError } from "../../middlewares/errorHandler";
-import { toObjectId } from "../../utils/objectId";
-import { ReviewDoc } from "./review.model";
+import { connectDB } from "../../config/db.js";
+import { AppError } from "../../middlewares/errorHandler.js";
+import { toObjectId } from "../../utils/objectId.js";
+import { ReviewDoc } from "./review.model.js";
 
 export async function listProductReviews(productId: string) {
   toObjectId(productId, "Product ID");

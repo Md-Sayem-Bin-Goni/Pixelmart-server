@@ -1,9 +1,9 @@
 import { ObjectId } from "mongodb";
-import { connectDB } from "../../config/db";
-import { AppError } from "../../middlewares/errorHandler";
-import { ProductDoc } from "../products/product.model";
-import { OrderDoc, OrderItem, PaymentGateway } from "./order.model";
-import { toObjectId } from "../../utils/objectId";
+import { connectDB } from "../../config/db.js";
+import { AppError } from "../../middlewares/errorHandler.js";
+import { ProductDoc } from "../products/product.model.js";
+import { OrderDoc, OrderItem, PaymentGateway } from "./order.model.js";
+import { toObjectId } from "../../utils/objectId.js";
 
 const COMMISSION_RATE = 0.1; // 10% platform commission
 

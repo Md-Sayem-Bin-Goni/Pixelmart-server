@@ -1,7 +1,7 @@
 import { NextFunction, Request, Response } from "express";
 import { Collection, Document, ObjectId } from "mongodb";
-import { AppError } from "./errorHandler";
-import { toObjectId } from "../utils/objectId";
+import { AppError } from "./errorHandler.js";
+import { toObjectId } from "../utils/objectId.js";
 
 type OwnershipOptions = {
   getCollection: () => Promise<Collection<Document>>;

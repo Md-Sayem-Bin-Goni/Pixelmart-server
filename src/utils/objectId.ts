@@ -1,5 +1,5 @@
 import { ObjectId } from "mongodb";
-import { AppError } from "../middlewares/errorHandler";
+import { AppError } from "../middlewares/errorHandler.js";
 
 export function toObjectId(id: string, label = "ID"): ObjectId {
   if (!ObjectId.isValid(id)) {

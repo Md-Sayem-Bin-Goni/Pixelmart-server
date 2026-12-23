@@ -1,10 +1,10 @@
 import { Request, Response } from "express";
 import { ObjectId } from "mongodb";
 import { z } from "zod";
-import { connectDB } from "../config/db";
-import { AppError } from "../middlewares/errorHandler";
-import { ProductDoc } from "../modules/products/product.model";
-import { catchAsync } from "../utils/catchAsync";
+import { connectDB } from "../config/db.js";
+import { AppError } from "../middlewares/errorHandler.js";
+import { ProductDoc } from "../modules/products/product.model.js";
+import { catchAsync } from "../utils/catchAsync.js";
 
 const recommendationRequestSchema = z.object({
   query: z.string().trim().min(2).max(300),

@@ -1,6 +1,6 @@
 import { Router } from "express";
-import { verifyAuth } from "../../middlewares/verifyAuth";
-import * as paymentController from "./payment.controller";
+import { verifyAuth } from "../../middlewares/verifyAuth.js";
+import * as paymentController from "./payment.controller.js";
 
 const router = Router();
 

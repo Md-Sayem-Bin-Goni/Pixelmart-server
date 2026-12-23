@@ -1,5 +1,5 @@
-import { connectDB } from "../../config/db";
-import { ProductDoc } from "./product.model";
+import { connectDB } from "../../config/db.js";
+import { ProductDoc } from "./product.model.js";
 
 let indexesCreated = false;
 

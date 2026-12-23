@@ -1,7 +1,7 @@
 import { Router } from "express";
-import { verifyAuth } from "../../middlewares/verifyAuth";
-import { verifyAdmin, verifySeller } from "../../middlewares/requireRole";
-import * as productController from "./product.controller";
+import { verifyAuth } from "../../middlewares/verifyAuth.js";
+import { verifyAdmin, verifySeller } from "../../middlewares/requireRole.js";
+import * as productController from "./product.controller.js";
 
 const router = Router();
 

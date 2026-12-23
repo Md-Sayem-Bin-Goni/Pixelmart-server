@@ -1,6 +1,6 @@
 import { Router } from "express";
-import { verifyAuth } from "../../middlewares/verifyAuth";
-import * as reviewController from "./review.controller";
+import { verifyAuth } from "../../middlewares/verifyAuth.js";
+import * as reviewController from "./review.controller.js";
 
 const router = Router();
 

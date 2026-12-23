@@ -1,6 +1,6 @@
 import { ObjectId } from "mongodb";
-import { connectDB } from "../../config/db";
-import { AppError } from "../../middlewares/errorHandler";
+import { connectDB } from "../../config/db.js";
+import { AppError } from "../../middlewares/errorHandler.js";
 
 function buildUserQuery(userId: string) {
   if (ObjectId.isValid(userId)) {
