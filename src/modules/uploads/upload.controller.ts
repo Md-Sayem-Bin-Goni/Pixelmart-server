@@ -31,8 +31,10 @@ interface ImgbbResponse {
     url?: string;
     display_url?: string;
   };
+  code?: string | number;
   error?: {
     message?: string;
+    code?: string | number;
   };
 }
 
@@ -41,6 +43,10 @@ interface ParsedUpload {
   base64Data: string;
   mimeType: string;
   filename?: string;
+}
+
+function redactSecret(value: string, secret: string): string {
+  return secret ? value.replaceAll(secret, "[redacted]") : value;
 }
 
 function enforceUploadRateLimit(ip: string) {
@@ -342,16 +348,29 @@ export const uploadImage = catchAsync(async (req: Request, res: Response) => {
 
   const payload = (await response.json().catch(() => null)) as ImgbbResponse | null;
   if (!response.ok || payload?.success !== true || !payload.data?.url) {
-    const errorMessage =
-      payload?.error?.message || "Image upload failed at imgbb";
+    const isUpstreamClientError =
+      response.status >= 400 && response.status < 500;
+    const errorCode = payload?.error?.code ?? payload?.code ?? null;
+    const rawErrorMessage =
+      payload?.error?.message ||
+      (isUpstreamClientError
+        ? `Image upload was rejected by imgbb (HTTP ${response.status}${
+            errorCode !== null ? `, code ${errorCode}` : ""
+          })`
+        : "Image upload failed at imgbb");
+    const errorMessage = redactSecret(rawErrorMessage, apiKey);
+    const responseStatus = isUpstreamClientError ? response.status : 502;
+
     console.error("[imgbb upload] upstream error:", {
       upstreamStatus: response.status,
+      code: errorCode,
       message: errorMessage,
     });
-    return res.status(502).json({
+    return res.status(responseStatus).json({
       success: false,
       message: errorMessage,
       upstreamStatus: response.status,
+      code: errorCode,
     });
   }
 
